@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# 测试与缓存
+.pytest_cache/
+.coverage
+htmlcov/
+.tmp/
+
+# 本地配置与密钥
+.env
+.streamlit/secrets.toml
+
+# 本地数据
+data/*.db
+data/*.db-*
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+
+# 编辑器
+.vscode/
+.idea/
