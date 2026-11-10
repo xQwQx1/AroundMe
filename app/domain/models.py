@@ -109,6 +109,7 @@ class EventSource:
 
     source_id: str
     external_id: str | None = None
+    raw_record_id: str | None = None
     source_url: str | None = None
     match_confidence: float = 1.0
 
@@ -116,6 +117,8 @@ class EventSource:
         _require_text(self.source_id, "source_id")
         if self.external_id is not None:
             _require_text(self.external_id, "external_id")
+        if self.raw_record_id is not None:
+            _require_text(self.raw_record_id, "raw_record_id")
         _require_http_url(self.source_url, "source_url")
         if not 0 <= self.match_confidence <= 1:
             raise DomainValidationError("match_confidence", "必须在 0 到 1 之间")
@@ -301,6 +304,7 @@ class RawRecord:
     fetched_at: datetime
     payload: dict[str, Any]
     content_hash: str
+    id: str | None = None
     external_id: str | None = None
     source_url: str | None = None
     parse_status: ParseStatus = ParseStatus.PENDING
@@ -311,6 +315,8 @@ class RawRecord:
         if not isinstance(self.payload, dict):
             raise DomainValidationError("payload", "必须是字典")
         _require_text(self.content_hash, "content_hash")
+        if self.id is not None:
+            _require_text(self.id, "id")
         if self.external_id is not None:
             _require_text(self.external_id, "external_id")
         _require_http_url(self.source_url, "source_url")
