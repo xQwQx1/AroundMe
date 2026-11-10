@@ -49,7 +49,7 @@ uvicorn app.main:app --reload
 另开一个终端：
 
 ```powershell
-streamlit run app/ui/Home.py
+streamlit run streamlit_app.py
 ```
 
 ## 配置
