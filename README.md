@@ -9,10 +9,10 @@
 ## 当前进度
 
 - [x] 架构设计（v1.0）
-- [ ] P0 工程骨架
+- [x] P0 工程骨架（配置、领域模型、数据库、种子数据、API、页面）
 - [ ] P1 单源管道
 - [ ] P2 去重与可信度
-- [ ] P3 API 与界面
+- [ ] P3 搜索 API 与界面
 - [ ] P4 LLM 层
 - [ ] P5 Agent 编排
 - [ ] P6 多源与韧性
@@ -25,9 +25,39 @@
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
-pytest
+```
+
+### 建库并导入种子数据
+
+```powershell
+python -m app.cli init-db
+python -m app.cli seed
+```
+
+种子数据是合成的，只用于开发和演示。
+
+### 启动 API
+
+```powershell
+uvicorn app.main:app --reload
+```
+
+打开 <http://127.0.0.1:8000/docs> 可以看到接口文档，<http://127.0.0.1:8000/health> 是健康检查。
+
+### 启动页面
+
+另开一个终端：
+
+```powershell
+streamlit run app/ui/Home.py
 ```
 
 ## 配置
 
 复制 `.env.example` 为 `.env`，按需修改。`.env` 不提交到 git，密钥只放在环境变量里。
+
+## 测试
+
+```powershell
+pytest
+```

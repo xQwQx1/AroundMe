@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "prod"] = "dev"
     city_code: str = GUANGZHOU.code
     database_path: Path = PROJECT_ROOT / "data" / "aroundme.db"
+    api_base_url: str = "http://127.0.0.1:8000"
     log_level: str = "INFO"
 
     # P0/P1 先关着，等对应阶段再打开。

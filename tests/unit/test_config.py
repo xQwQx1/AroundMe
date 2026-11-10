@@ -84,5 +84,14 @@ def test_blank_api_key_becomes_none(monkeypatch: pytest.MonkeyPatch) -> None:
     assert load_settings().llm_api_key is None
 
 
+def test_api_base_url_has_default() -> None:
+    assert load_settings().api_base_url == "http://127.0.0.1:8000"
+
+
+def test_api_base_url_can_be_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AROUNDME_API_BASE_URL", "http://127.0.0.1:9000")
+    assert load_settings().api_base_url == "http://127.0.0.1:9000"
+
+
 def test_registry_contains_guangzhou() -> None:
     assert CITY_PROFILES["GZ"] is GUANGZHOU
