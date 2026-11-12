@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from app.application.ingest import ingest_seed
-from app.config import get_settings
+from app.application.search import (
+    DatabaseNotReadyError,
+    SearchResult,
+    search_events,
+)
+from app.config import CityProfile, get_settings
+from app.domain.errors import DomainValidationError
+from app.domain.geo import GeoPoint
+from app.domain.models import Event, TimeWindow, UserQuery
 from app.infra.db.migrate import migrate
 
 
-def _init_db() -> int:
+def _init_db(_args: argparse.Namespace) -> int:
     settings = get_settings()
     applied = migrate(settings.database_path)
 
@@ -21,7 +31,7 @@ def _init_db() -> int:
     return 0
 
 
-def _seed() -> int:
+def _seed(_args: argparse.Namespace) -> int:
     settings = get_settings()
     migrate(settings.database_path)
     result = ingest_seed(settings.database_path)
@@ -33,20 +43,153 @@ def _seed() -> int:
     return 0
 
 
+def _search(args: argparse.Namespace) -> int:
+    settings = get_settings()
+    city = settings.city
+
+    try:
+        query = _build_query(args, city)
+        result = search_events(settings.database_path, query)
+    except DatabaseNotReadyError as exc:
+        print(f"搜索失败：{exc}")
+        print("请先运行：python -m app.cli init-db 和 python -m app.cli seed")
+        return 1
+    except DomainValidationError as exc:
+        print(f"参数不合法：{exc.field} {exc.message}")
+        return 2
+
+    _print_result(result, city.timezone)
+    return 0
+
+
+def _build_query(args: argparse.Namespace, city: CityProfile) -> UserQuery:
+    """把命令行参数转换成 UserQuery，非法值由 UserQuery 自己把关。"""
+    now = datetime.now(timezone.utc)
+    time_window = (
+        TimeWindow(start=now, end=now + timedelta(days=args.days))
+        if args.days is not None
+        else None
+    )
+
+    return UserQuery(
+        center=GeoPoint(
+            city.center_lat if args.lat is None else args.lat,
+            city.center_lng if args.lng is None else args.lng,
+        ),
+        city=city.name,
+        radius_km=city.default_radius_km if args.radius is None else args.radius,
+        # 重复的兴趣只保留一个，顺序不变。
+        interests=tuple(dict.fromkeys(args.interest or ())),
+        budget_max_cents=(
+            None if args.budget is None else int(round(args.budget * 100))
+        ),
+        time_window=time_window,
+        limit=args.limit,
+    )
+
+
+def _print_result(result: SearchResult, timezone_name: str) -> None:
+    query = result.query
+    stats = result.stats
+
+    budget = (
+        "不限"
+        if query.budget_max_cents is None
+        else f"¥{query.budget_max_cents / 100:g}"
+    )
+    if query.time_window is None:
+        window = "不限"
+    else:
+        window = (
+            f"{_format_time(query.time_window.start, timezone_name)} 起、"
+            f"{_format_time(query.time_window.end, timezone_name)} 前"
+        )
+    interests = "、".join(query.interests) if query.interests else "未指定"
+
+    print(f"搜索：{query.city}，半径 {query.radius_km:g} 公里")
+    print(f"兴趣：{interests}　预算：{budget}　时间：{window}")
+    print(
+        f"候选 {stats.candidates} 条，命中 {stats.matched} 条（"
+        f"排除：状态 {stats.excluded_status}、"
+        f"缺坐标 {stats.excluded_no_geo}、"
+        f"超距离 {stats.excluded_distance}、"
+        f"超预算 {stats.excluded_price}、"
+        f"时间不符 {stats.excluded_time}）"
+    )
+
+    if not result.items:
+        print("没有符合条件的活动。")
+        return
+
+    print()
+    for index, item in enumerate(result.items, start=1):
+        event = item.event
+        trust = event.trust.level.value if event.trust else "未知"
+        place = " · ".join(part for part in (event.venue_name, event.district) if part)
+
+        print(f"{index}. {event.title}　得分 {item.total:.2f}　可信度 {trust}")
+        print(
+            f"   时间：{_format_time(event.start_at, timezone_name)}"
+            f"　距离：{item.distance_km:.1f} 公里"
+            f"　价格：{_format_price(event)}"
+        )
+        if place:
+            print(f"   地点：{place}")
+        if item.matched_tags:
+            print(f"   匹配：{'、'.join(item.matched_tags)}")
+        print()
+
+
+def _format_time(value: datetime, timezone_name: str) -> str:
+    return value.astimezone(ZoneInfo(timezone_name)).strftime("%Y-%m-%d %H:%M")
+
+
+def _format_price(event: Event) -> str:
+    if event.is_free:
+        return "免费"
+
+    low = event.price_min_cents / 100
+    if event.price_max_cents is None:
+        return f"¥{low:g} 起"
+    if event.price_max_cents == event.price_min_cents:
+        return f"¥{low:g}"
+    return f"¥{low:g}-{event.price_max_cents / 100:g}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="aroundme")
     subparsers = parser.add_subparsers(dest="command", required=True)
-    subparsers.add_parser("init-db", help="创建数据库并执行所有迁移")
-    subparsers.add_parser("seed", help="导入广州种子数据")
+
+    init_parser = subparsers.add_parser("init-db", help="创建数据库并执行所有迁移")
+    init_parser.set_defaults(handler=_init_db)
+
+    seed_parser = subparsers.add_parser("seed", help="导入广州种子数据")
+    seed_parser.set_defaults(handler=_seed)
+
+    search_parser = subparsers.add_parser("search", help="按位置、兴趣、预算搜索活动")
+    search_parser.add_argument(
+        "--lat", type=float, default=None, help="中心点纬度，默认城市中心"
+    )
+    search_parser.add_argument(
+        "--lng", type=float, default=None, help="中心点经度，默认城市中心"
+    )
+    search_parser.add_argument(
+        "--radius", type=float, default=None, help="半径（公里），默认城市默认半径"
+    )
+    search_parser.add_argument(
+        "--interest", action="append", default=None, help="兴趣标签，可重复"
+    )
+    search_parser.add_argument(
+        "--budget", type=float, default=None, help="最高预算（元）"
+    )
+    search_parser.add_argument(
+        "--days", type=int, default=None, help="只看未来 N 天内的活动"
+    )
+    search_parser.add_argument("--limit", type=int, default=5, help="最多返回几条")
+    search_parser.set_defaults(handler=_search)
 
     args = parser.parse_args(argv)
-    if args.command == "init-db":
-        return _init_db()
-    if args.command == "seed":
-        return _seed()
-
-    parser.error(f"未知命令：{args.command}")
-    return 2
+    return args.handler(args)
 
 
 if __name__ == "__main__":

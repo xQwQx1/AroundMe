@@ -229,6 +229,17 @@ class Event:
             return False
         return self.end_at is None or moment <= self.end_at
 
+    def overlaps(self, window: TimeWindow) -> bool:
+        """判断活动是否与给定时间窗有交集。
+
+        没有结束时间的活动按“瞬时”处理：
+        只要开始时间落在窗口内就算匹配。
+        """
+        if not isinstance(window, TimeWindow):
+            raise DomainValidationError("window", "必须是 TimeWindow")
+        end = self.end_at if self.end_at is not None else self.start_at
+        return window.start <= end and self.start_at < window.end
+
 
 @dataclass(frozen=True, kw_only=True)
 class UserQuery:

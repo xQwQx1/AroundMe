@@ -41,3 +41,34 @@ def test_seed_imports_data(tmp_path, monkeypatch) -> None:
     with closing(connect(db_path)) as conn:
         count = conn.execute("SELECT COUNT(*) AS n FROM event").fetchone()["n"]
     assert count == 30
+
+
+def test_search_prints_ranked_results(tmp_path, monkeypatch, capsys) -> None:
+    db_path = tmp_path / "cli-search.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["seed"]) == 0
+
+    assert main(["search", "--radius", "50", "--limit", "3"]) == 0
+
+    output = capsys.readouterr().out
+    assert "候选 30 条" in output
+    assert "得分" in output
+
+
+def test_search_reports_missing_database(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(tmp_path / "missing.db"))
+
+    assert main(["search"]) == 1
+
+    output = capsys.readouterr().out
+    assert "init-db" in output
+
+
+def test_search_rejects_invalid_radius(tmp_path, monkeypatch, capsys) -> None:
+    db_path = tmp_path / "cli-search.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["init-db"]) == 0
+
+    assert main(["search", "--radius", "0"]) == 2
+
+    assert "radius_km" in capsys.readouterr().out

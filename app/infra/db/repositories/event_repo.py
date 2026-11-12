@@ -13,7 +13,10 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from app.domain.models import Event, RawRecord
+from app.domain.enums import EventStatus
+from app.domain.geo import GeoPoint
+from app.domain.models import Event, EventSource, RawRecord
+from app.domain.trust import TrustAssessment
 
 
 class EventRepository:
@@ -68,6 +71,26 @@ class EventRepository:
             (event_id,),
         ).fetchall()
         return [row["tag"] for row in rows]
+
+    def list_city_events(self, city: str) -> list[Event]:
+        """读出一座城市的全部活动，还原成领域对象。
+
+        这里只按城市粗筛，状态、距离、预算、时间留给应用层过滤。
+        数据量变大后，可以把这些条件下推到 SQL，接口不用变。
+        """
+        rows = self.conn.execute(
+            "SELECT * FROM event WHERE city = ? ORDER BY start_at, id", (city,)
+        ).fetchall()
+        if not rows:
+            return []
+
+        event_ids = [row["id"] for row in rows]
+        tags = _tags_by_event(self.conn, event_ids)
+        sources = _sources_by_event(self.conn, event_ids)
+        return [
+            _row_to_event(row, tags.get(row["id"], ()), sources.get(row["id"], ()))
+            for row in rows
+        ]
 
     def _insert_raw_records(self, raw_records: Sequence[RawRecord]) -> None:
         for raw in raw_records:
@@ -196,3 +219,105 @@ def _to_utc_iso(value: datetime) -> str:
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _placeholders(count: int) -> str:
+    return ",".join("?" * count)
+
+
+def _tags_by_event(
+    conn: sqlite3.Connection, event_ids: Sequence[str]
+) -> dict[str, tuple[str, ...]]:
+    """一次查出所有活动的标签，避免每条活动查一次（N+1 查询）。"""
+    rows = conn.execute(
+        "SELECT event_id, tag FROM event_tag "
+        f"WHERE event_id IN ({_placeholders(len(event_ids))}) "
+        "ORDER BY event_id, tag",
+        list(event_ids),
+    ).fetchall()
+
+    grouped: dict[str, list[str]] = {}
+    for row in rows:
+        grouped.setdefault(row["event_id"], []).append(row["tag"])
+    return {key: tuple(value) for key, value in grouped.items()}
+
+
+def _sources_by_event(
+    conn: sqlite3.Connection, event_ids: Sequence[str]
+) -> dict[str, tuple[EventSource, ...]]:
+    """一次查出所有活动的来源证据。主来源排在前面。"""
+    rows = conn.execute(
+        f"""SELECT es.event_id, es.source_url, es.match_confidence,
+                   rr.id AS raw_record_id, rr.external_id, rr.source_id
+            FROM event_source AS es
+            JOIN raw_record AS rr ON rr.id = es.raw_record_id
+            WHERE es.event_id IN ({_placeholders(len(event_ids))})
+            ORDER BY es.event_id, es.is_primary DESC""",
+        list(event_ids),
+    ).fetchall()
+
+    grouped: dict[str, list[EventSource]] = {}
+    for row in rows:
+        grouped.setdefault(row["event_id"], []).append(
+            EventSource(
+                source_id=row["source_id"],
+                external_id=row["external_id"],
+                raw_record_id=row["raw_record_id"],
+                source_url=row["source_url"],
+                match_confidence=row["match_confidence"],
+            )
+        )
+    return {key: tuple(value) for key, value in grouped.items()}
+
+
+def _row_to_event(
+    row: sqlite3.Row,
+    tags: tuple[str, ...],
+    sources: tuple[EventSource, ...],
+) -> Event:
+    """把一行 event 记录（加上标签和来源）还原成 Event。"""
+    if not sources:
+        # 入库时保证了至少一个来源，这里出现说明数据被破坏，直接报错。
+        raise ValueError(f"活动 {row['id']} 缺少来源记录")
+
+    lat, lng = row["lat"], row["lng"]
+    geo = GeoPoint(lat, lng) if lat is not None and lng is not None else None
+
+    return Event(
+        id=row["id"],
+        title=row["title"],
+        summary=row["summary"],
+        category=row["category"],
+        start_at=_from_utc_iso(row["start_at"]),
+        end_at=_from_utc_iso(row["end_at"]) if row["end_at"] else None,
+        timezone=row["timezone"],
+        venue_name=row["venue_name"],
+        address=row["address"],
+        city=row["city"],
+        district=row["district"],
+        geo=geo,
+        price_min_cents=row["price_min_cents"],
+        price_max_cents=row["price_max_cents"],
+        currency=row["currency"],
+        is_free=bool(row["is_free"]),
+        booking_url=row["booking_url"],
+        organizer=row["organizer"],
+        image_url=row["image_url"],
+        tags=tags,
+        trust=_trust_from_row(row),
+        status=EventStatus(row["status"]),
+        first_seen_at=_from_utc_iso(row["first_seen_at"]),
+        last_seen_at=_from_utc_iso(row["last_seen_at"]),
+        sources=sources,
+    )
+
+
+def _trust_from_row(row: sqlite3.Row) -> TrustAssessment | None:
+    if row["trust_score"] is None:
+        return None
+    reasons = json.loads(row["trust_reasons_json"])
+    return TrustAssessment(score=int(row["trust_score"]), reasons=tuple(reasons))
+
+
+def _from_utc_iso(value: str) -> datetime:
+    return datetime.fromisoformat(value)

@@ -10,7 +10,7 @@
 
 - [x] 架构设计（v1.0）
 - [x] P0 工程骨架（配置、领域模型、数据库、种子数据、API、页面）
-- [ ] P1 单源管道
+- [x] P1 单源搜索管道（硬过滤、打分排序、CLI 搜索）
 - [ ] P2 去重与可信度
 - [ ] P3 搜索 API 与界面
 - [ ] P4 LLM 层
@@ -35,6 +35,18 @@ python -m app.cli seed
 ```
 
 种子数据是合成的，只用于开发和演示。
+
+### 搜索活动
+
+```powershell
+# 城市中心 8 公里内，喜欢爵士或音乐，预算 150 元以内，最多 5 条
+python -m app.cli search --radius 8 --interest 爵士 --interest 音乐 --budget 150 --limit 5
+
+# 只看未来 7 天
+python -m app.cli search --days 7
+```
+
+输出会列出每条活动的得分、距离、价格和命中的兴趣标签，以及被排除的原因统计。
 
 ### 启动 API
 

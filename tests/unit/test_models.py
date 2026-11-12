@@ -122,6 +122,34 @@ def test_cancelled_event_is_never_active() -> None:
     assert not event.is_active_at(START)
 
 
+def test_event_overlaps_matching_window() -> None:
+    event = make_event()  # 20:00 - 22:00
+
+    assert event.overlaps(
+        TimeWindow(start=START - timedelta(hours=1), end=START + timedelta(hours=1))
+    )
+    assert not event.overlaps(
+        TimeWindow(start=START + timedelta(hours=3), end=START + timedelta(hours=4))
+    )
+
+
+def test_instant_event_overlaps_only_inside_window() -> None:
+    event = make_event(end_at=START)
+
+    assert event.overlaps(
+        TimeWindow(start=START - timedelta(hours=1), end=START + timedelta(hours=1))
+    )
+    assert not event.overlaps(
+        TimeWindow(start=START + timedelta(minutes=1), end=START + timedelta(hours=1))
+    )
+
+
+def test_event_overlaps_rejects_non_window() -> None:
+    with pytest.raises(DomainValidationError) as exc:
+        make_event().overlaps("2026-11-15")
+    assert exc.value.field == "window"
+
+
 # ---------- TimeWindow ----------
 
 
