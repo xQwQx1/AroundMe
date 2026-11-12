@@ -6,7 +6,8 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from app.application.ingest import ingest_seed
+from app.application.curation import refresh_trust
+from app.application.ingest import ingest_csv
 from app.application.search import (
     DatabaseNotReadyError,
     SearchResult,
@@ -17,6 +18,7 @@ from app.domain.errors import DomainValidationError
 from app.domain.geo import GeoPoint
 from app.domain.models import Event, TimeWindow, UserQuery
 from app.infra.db.migrate import migrate
+from app.sources.seed import ALT_CSV_PATH, SEED_CSV_PATH, SEED_SOURCE_ID
 
 
 def _init_db(_args: argparse.Namespace) -> int:
@@ -34,12 +36,43 @@ def _init_db(_args: argparse.Namespace) -> int:
 def _seed(_args: argparse.Namespace) -> int:
     settings = get_settings()
     migrate(settings.database_path)
-    result = ingest_seed(settings.database_path)
 
-    print(
-        f"读取 {result.fetched} 条，新增 {result.accepted} 条，"
-        f"跳过 {result.skipped} 条"
+    # 两个 CSV 来源：第二个来源有一部分活动和第一个重复，用来验证去重和跨源印证。
+    sources = (
+        ("主种子", SEED_CSV_PATH, SEED_SOURCE_ID, "广州种子数据", "seed", 0.8),
+        ("补充来源", ALT_CSV_PATH, "manual-gz", "广州活动补充", "manual", 0.6),
     )
+    for label, csv_path, source_id, source_name, kind, prior in sources:
+        result = ingest_csv(
+            settings.database_path,
+            csv_path,
+            source_id=source_id,
+            source_name=source_name,
+            kind=kind,
+            reliability_prior=prior,
+            city_bbox=settings.city.bbox,
+        )
+        print(
+            f"{label}：读取 {result.fetched} 条，新增 {result.accepted} 条，"
+            f"合并 {result.merged} 条，补全字段 {result.filled} 处，"
+            f"冲突 {result.conflicts} 处"
+        )
+    return 0
+
+
+def _trust(_args: argparse.Namespace) -> int:
+    settings = get_settings()
+    report = refresh_trust(
+        settings.database_path, city_bbox=settings.city.bbox
+    )
+
+    print(f"重算可信度：共 {report.total} 条，更新 {report.changed} 条")
+    labels = {"A": "可信", "B": "较可信", "C": "待核实", "D": "存疑"}
+    parts = [
+        f"{level} {labels[level]} {report.distribution[level]}"
+        for level in ("A", "B", "C", "D")
+    ]
+    print("　".join(parts))
     return 0
 
 
@@ -165,6 +198,9 @@ def main(argv: list[str] | None = None) -> int:
 
     seed_parser = subparsers.add_parser("seed", help="导入广州种子数据")
     seed_parser.set_defaults(handler=_seed)
+
+    trust_parser = subparsers.add_parser("trust", help="重算全部活动的可信度")
+    trust_parser.set_defaults(handler=_trust)
 
     search_parser = subparsers.add_parser("search", help="按位置、兴趣、预算搜索活动")
     search_parser.add_argument(

@@ -40,7 +40,8 @@ def test_seed_imports_data(tmp_path, monkeypatch) -> None:
 
     with closing(connect(db_path)) as conn:
         count = conn.execute("SELECT COUNT(*) AS n FROM event").fetchone()["n"]
-    assert count == 30
+    # 主种子 30 条 + 补充来源 5 条新的；另外 3 条重复被合并。
+    assert count == 35
 
 
 def test_search_prints_ranked_results(tmp_path, monkeypatch, capsys) -> None:
@@ -51,8 +52,20 @@ def test_search_prints_ranked_results(tmp_path, monkeypatch, capsys) -> None:
     assert main(["search", "--radius", "50", "--limit", "3"]) == 0
 
     output = capsys.readouterr().out
-    assert "候选 30 条" in output
+    assert "候选 35 条" in output
     assert "得分" in output
+
+
+def test_trust_recomputes_scores(tmp_path, monkeypatch, capsys) -> None:
+    db_path = tmp_path / "cli-trust.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["seed"]) == 0
+
+    assert main(["trust"]) == 0
+
+    output = capsys.readouterr().out
+    assert "重算可信度" in output
+    assert "A 可信" in output
 
 
 def test_search_reports_missing_database(tmp_path, monkeypatch, capsys) -> None:

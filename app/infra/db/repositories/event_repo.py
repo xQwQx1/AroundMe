@@ -13,10 +13,10 @@ import sqlite3
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from app.domain.enums import EventStatus
+from app.domain.enums import EventStatus, SourceKind
 from app.domain.geo import GeoPoint
 from app.domain.models import Event, EventSource, RawRecord
-from app.domain.trust import TrustAssessment
+from app.domain.trust import SourceInfo, TrustAssessment
 
 
 class EventRepository:
@@ -81,9 +81,94 @@ class EventRepository:
         rows = self.conn.execute(
             "SELECT * FROM event WHERE city = ? ORDER BY start_at, id", (city,)
         ).fetchall()
+        return self._assemble(rows)
+
+    def list_all_events(self) -> list[Event]:
+        """读出全部活动。重算可信度、全库去重时用。"""
+        rows = self.conn.execute(
+            "SELECT * FROM event ORDER BY city, start_at, id"
+        ).fetchall()
+        return self._assemble(rows)
+
+    def source_profiles(self) -> dict[str, SourceInfo]:
+        """读出所有数据源的静态属性，供可信度打分使用。"""
+        rows = self.conn.execute(
+            "SELECT id, kind, reliability_prior FROM source"
+        ).fetchall()
+        return {
+            row["id"]: SourceInfo(
+                source_id=row["id"],
+                kind=SourceKind(row["kind"]),
+                reliability_prior=float(row["reliability_prior"]),
+            )
+            for row in rows
+        }
+
+    def update_event(self, event: Event) -> None:
+        """用领域对象整体覆盖一条活动的可写字段（不含 id 和创建时间）。"""
+        if event.id is None:
+            raise ValueError("更新前必须设置 event.id")
+        self.conn.execute(
+            """UPDATE event SET
+                title = :title, summary = :summary, category = :category,
+                start_at = :start_at, end_at = :end_at, timezone = :timezone,
+                venue_name = :venue_name, address = :address, city = :city,
+                district = :district, lat = :lat, lng = :lng,
+                coord_system = :coord_system,
+                price_min_cents = :price_min_cents,
+                price_max_cents = :price_max_cents,
+                currency = :currency, is_free = :is_free,
+                booking_url = :booking_url, organizer = :organizer,
+                image_url = :image_url,
+                trust_score = :trust_score, trust_level = :trust_level,
+                trust_reasons_json = :trust_reasons_json,
+                status = :status, first_seen_at = :first_seen_at,
+                last_seen_at = :last_seen_at
+            WHERE id = :id""",
+            _event_params(event),
+        )
+
+    def attach_evidence(
+        self,
+        event_id: str,
+        sources: Sequence[EventSource],
+        raw_records: Sequence[RawRecord],
+    ) -> int:
+        """把新来源的原始记录挂到一个已有活动上。
+
+        返回真正新增的证据条数：重复挂同一条记录不会重复计数。
+        """
+        self._insert_raw_records(raw_records)
+        added = 0
+        for source in sources:
+            if source.raw_record_id is None:
+                raise ValueError("EventSource.raw_record_id 不能为空")
+            cursor = self.conn.execute(
+                """INSERT OR IGNORE INTO event_source(
+                    event_id, raw_record_id, source_url,
+                    match_confidence, is_primary
+                ) VALUES (?, ?, ?, ?, 0)""",
+                (
+                    event_id,
+                    source.raw_record_id,
+                    source.source_url,
+                    source.match_confidence,
+                ),
+            )
+            added += cursor.rowcount
+        return added
+
+    def add_tags(self, event_id: str, tags: Sequence[str]) -> None:
+        for tag in tags:
+            self.conn.execute(
+                """INSERT OR IGNORE INTO event_tag(event_id, tag, weight, origin)
+                   VALUES (?, ?, 1.0, 'rule')""",
+                (event_id, tag),
+            )
+
+    def _assemble(self, rows: Sequence[sqlite3.Row]) -> list[Event]:
         if not rows:
             return []
-
         event_ids = [row["id"] for row in rows]
         tags = _tags_by_event(self.conn, event_ids)
         sources = _sources_by_event(self.conn, event_ids)
@@ -166,12 +251,9 @@ class EventRepository:
             )
 
     def _insert_tags(self, event: Event) -> None:
-        for tag in event.tags:
-            self.conn.execute(
-                """INSERT OR IGNORE INTO event_tag(event_id, tag, weight, origin)
-                   VALUES (?, ?, 1.0, 'rule')""",
-                (event.id, tag),
-            )
+        if event.id is None:
+            raise ValueError("活动 id 不能为空")
+        self.add_tags(event.id, event.tags)
 
 
 def _event_params(event: Event) -> dict[str, object]:

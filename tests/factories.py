@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from app.domain.enums import BudgetLevel, EventStatus
+from app.domain.enums import BudgetLevel, EventStatus, SourceKind
 from app.domain.geo import GeoPoint
 from app.domain.models import (
     Event,
@@ -17,6 +17,7 @@ from app.domain.models import (
     UserQuery,
     compute_content_hash,
 )
+from app.domain.trust import SourceInfo
 
 
 def make_source(**overrides) -> EventSource:
@@ -84,3 +85,13 @@ def make_raw_record(**overrides) -> RawRecord:
     }
     values.update(overrides)
     return RawRecord(**values)
+
+
+def make_source_info(**overrides) -> SourceInfo:
+    values = {
+        "source_id": "seed-gz",
+        "kind": SourceKind.SEED,
+        "reliability_prior": 0.8,
+    }
+    values.update(overrides)
+    return SourceInfo(**values)

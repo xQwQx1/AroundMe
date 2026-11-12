@@ -1,8 +1,6 @@
-"""广州种子数据加载器。
+"""CSV 种子数据加载器。
 
-P0 的临时实现：直接把 CSV 行映射成 Event。
-P1 有了 Normalizer 后，会改成 SeedSource -> RawRecord -> Normalizer -> Event。
-
+同一个加载器可以服务多个 CSV 来源：传入不同的 source_id 即可。
 种子数据是合成的，仅用于开发和演示，不代表真实活动。
 """
 
@@ -22,6 +20,7 @@ from app.domain.models import Event, EventSource, RawRecord, compute_content_has
 
 SEED_SOURCE_ID = "seed-gz"
 SEED_CSV_PATH = PROJECT_ROOT / "data" / "seed" / "guangzhou_events.csv"
+ALT_CSV_PATH = PROJECT_ROOT / "data" / "seed" / "guangzhou_events_alt.csv"
 
 REQUIRED_COLUMNS = {
     "event_id",
@@ -46,10 +45,12 @@ def load_seed_records(
     csv_path: Path | str | None = None,
     *,
     now: datetime | None = None,
+    source_id: str = SEED_SOURCE_ID,
 ) -> list[SeedRecord]:
     """读取 CSV，返回原始记录与事件的配对。
 
     now 参数用于测试：不传时取当前 UTC 时间，作为抓取时间和首次发现时间。
+    source_id 决定这批数据算哪个来源，也参与原始记录的 id 生成。
     """
     path = Path(csv_path) if csv_path is not None else SEED_CSV_PATH
     seen_at = now or datetime.now(timezone.utc)
@@ -64,7 +65,7 @@ def load_seed_records(
         records: list[SeedRecord] = []
         for line_no, row in enumerate(reader, start=2):
             try:
-                records.append(_row_to_record(row, seen_at))
+                records.append(_row_to_record(row, seen_at, source_id))
             except (DomainValidationError, ValueError, KeyError) as exc:
                 raise ValueError(
                     f"{path.name} 第 {line_no} 行解析失败：{exc}"
@@ -73,7 +74,9 @@ def load_seed_records(
     return records
 
 
-def _row_to_record(row: dict[str, str], seen_at: datetime) -> SeedRecord:
+def _row_to_record(
+    row: dict[str, str], seen_at: datetime, source_id: str
+) -> SeedRecord:
     event_id = _require(row.get("event_id"), "event_id")
     title = _require(row.get("title"), "title")
     city = _require(row.get("city"), "city")
@@ -92,13 +95,14 @@ def _row_to_record(row: dict[str, str], seen_at: datetime) -> SeedRecord:
     source_url = _optional(row.get("source_url"))
 
     # 原始层保留 CSV 原样，哈希用于判断“同一条内容是否已经存过”。
+    # id 里带上来源，避免两个来源的内容哈希碰巧相同时互相覆盖。
     payload = dict(row)
     content_hash = compute_content_hash(payload)
-    raw_record_id = f"raw-{content_hash[:16]}"
+    raw_record_id = f"raw-{source_id}-{content_hash[:16]}"
 
     raw = RawRecord(
         id=raw_record_id,
-        source_id=SEED_SOURCE_ID,
+        source_id=source_id,
         external_id=event_id,
         fetched_at=seen_at,
         payload=payload,
@@ -130,7 +134,7 @@ def _row_to_record(row: dict[str, str], seen_at: datetime) -> SeedRecord:
         tags=tags,
         sources=(
             EventSource(
-                source_id=SEED_SOURCE_ID,
+                source_id=source_id,
                 external_id=event_id,
                 raw_record_id=raw_record_id,
                 source_url=source_url,

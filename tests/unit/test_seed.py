@@ -23,6 +23,14 @@ def test_first_record_fields() -> None:
     assert event.sources[0].raw_record_id == record.raw.id
 
 
+def test_custom_source_id_is_used_everywhere() -> None:
+    record = load_seed_records(source_id="manual-gz")[0]
+
+    assert record.raw.source_id == "manual-gz"
+    assert record.raw.id.startswith("raw-manual-gz-")
+    assert record.event.sources[0].source_id == "manual-gz"
+
+
 def test_every_record_has_source_geo_and_ordered_times() -> None:
     for record in load_seed_records():
         assert record.event.sources

@@ -11,7 +11,7 @@
 - [x] 架构设计（v1.0）
 - [x] P0 工程骨架（配置、领域模型、数据库、种子数据、API、页面）
 - [x] P1 单源搜索管道（硬过滤、打分排序、CLI 搜索）
-- [ ] P2 去重与可信度
+- [x] P2 去重合并与可信度评估
 - [ ] P3 搜索 API 与界面
 - [ ] P4 LLM 层
 - [ ] P5 Agent 编排
@@ -34,7 +34,20 @@ python -m app.cli init-db
 python -m app.cli seed
 ```
 
-种子数据是合成的，只用于开发和演示。
+种子数据是合成的，只用于开发和演示。`seed` 会导入两份 CSV：
+
+- `data/seed/guangzhou_events.csv`：主种子，30 条；
+- `data/seed/guangzhou_events_alt.csv`：补充来源，8 条，其中 3 条和主种子重复。
+
+重复记录会被合并成一条活动，来源保留为多条证据，可信度随之提高。
+
+### 重算可信度
+
+```powershell
+python -m app.cli trust
+```
+
+可信度依赖当前时间（活动越来越近、信息越来越旧），改了数据或过一段时间后可以单独重算，不需要重新抓取。
 
 ### 搜索活动
 

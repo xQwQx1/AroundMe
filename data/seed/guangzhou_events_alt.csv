@@ -1,0 +1,9 @@
+event_id,title,summary,category,start_at,end_at,timezone,venue_name,address,city,district,lat,lng,price_min_yuan,price_max_yuan,is_free,booking_url,organizer,image_url,tags,source_url
+alt-001,广州爵士周末 三重奏,,演出,2026-11-14T20:00:00+08:00,2026-11-14T22:00:00+08:00,Asia/Shanghai,广州大剧院 实验剧场,天河区珠江西路1号,广州,天河区,23.1170,113.3210,200,300,false,https://example.com/aroundme/alt/001,广州大剧院,,爵士|演出|现场,https://example.com/aroundme/alt/001
+alt-002,海上丝绸之路特展,省博年度特展，展出一周,展览,2026-11-15T09:00:00+08:00,2026-11-15T17:00:00+08:00,Asia/Shanghai,广东省博物馆,天河区珠江东路2号,广州,天河区,23.1176,113.3255,0,0,true,,广东省博物馆,,展览|历史|丝路,https://example.com/aroundme/alt/002
+alt-003,永庆坊手作市集,,市集,2026-11-15T11:00:00+08:00,2026-11-15T18:00:00+08:00,Asia/Shanghai,永庆坊,荔湾区恩宁路99号,广州,荔湾区,23.1160,113.2440,0,0,true,https://example.com/aroundme/alt/003,永庆坊,,市集|手作|亲子,https://example.com/aroundme/alt/003
+alt-101,二沙岛草地读诗会,自带一本诗集来交换朗读,读书,2026-11-16T16:00:00+08:00,2026-11-16T18:00:00+08:00,Asia/Shanghai,二沙岛体育公园,越秀区二沙岛,广州,越秀区,23.1200,113.3150,0,0,true,,二沙岛读诗会,,读书|诗歌|户外,https://example.com/aroundme/alt/101
+alt-102,陈家祠广绣体验课,跟着绣娘学基础针法,手作,2026-11-17T10:00:00+08:00,2026-11-17T12:00:00+08:00,Asia/Shanghai,陈家祠,荔湾区中山七路恩龙里34号,广州,荔湾区,23.1290,113.2450,120,120,false,,广绣工坊,,非遗|手作|广府,https://example.com/aroundme/alt/102
+alt-103,猎德村龙舟文化展,龙舟制作工艺与村落历史,展览,2026-11-20T10:00:00+08:00,2026-11-20T17:00:00+08:00,Asia/Shanghai,猎德村,天河区猎德大道,广州,天河区,23.1180,113.3350,0,0,true,,猎德文化站,,展览|历史|广府,https://example.com/aroundme/alt/103
+alt-104,华南植物园夜观昆虫,夜间灯诱观察昆虫,户外,2026-11-22T19:00:00+08:00,2026-11-22T21:00:00+08:00,Asia/Shanghai,华南植物园,天河区天源路1190号,广州,天河区,23.1900,113.3600,80,80,false,,华南植物园,,自然|观察|夜晚,https://example.com/aroundme/alt/104
+alt-105,北京路街头魔术秀,近距离街头魔术互动,演出,2026-11-26T19:30:00+08:00,2026-11-26T21:00:00+08:00,Asia/Shanghai,北京路步行街,越秀区北京路,广州,越秀区,23.1250,113.2700,0,0,true,,街头魔术团,,魔术|街头|夜晚,https://example.com/aroundme/alt/105
