@@ -15,7 +15,13 @@ from datetime import datetime, timezone
 
 from app.domain.enums import EventStatus, SourceKind
 from app.domain.geo import GeoPoint
-from app.domain.models import Event, EventSource, RawRecord
+from app.domain.models import (
+    Event,
+    EventSource,
+    RawRecord,
+    SourceSummary,
+    TagSummary,
+)
 from app.domain.trust import SourceInfo, TrustAssessment
 
 
@@ -89,6 +95,49 @@ class EventRepository:
             "SELECT * FROM event ORDER BY city, start_at, id"
         ).fetchall()
         return self._assemble(rows)
+
+    def get_event(self, event_id: str) -> Event | None:
+        """按 id 读一条活动，找不到返回 None。"""
+        row = self.get(event_id)
+        if row is None:
+            return None
+        return self._assemble([row])[0]
+
+    def list_sources(self) -> list[SourceSummary]:
+        """列出所有数据源，并统计每个来源贡献了多少条活动。"""
+        rows = self.conn.execute(
+            """SELECT s.id, s.name, s.kind, s.reliability_prior, s.enabled,
+                      COUNT(DISTINCT es.event_id) AS event_count
+               FROM source AS s
+               LEFT JOIN raw_record AS rr ON rr.source_id = s.id
+               LEFT JOIN event_source AS es ON es.raw_record_id = rr.id
+               GROUP BY s.id
+               ORDER BY s.id"""
+        ).fetchall()
+        return [
+            SourceSummary(
+                id=row["id"],
+                name=row["name"],
+                kind=SourceKind(row["kind"]),
+                reliability_prior=float(row["reliability_prior"]),
+                enabled=bool(row["enabled"]),
+                event_count=int(row["event_count"]),
+            )
+            for row in rows
+        ]
+
+    def list_tags(self) -> list[TagSummary]:
+        """按使用次数从多到少列出标签，供页面做兴趣选项。"""
+        rows = self.conn.execute(
+            """SELECT tag, COUNT(*) AS event_count
+               FROM event_tag
+               GROUP BY tag
+               ORDER BY event_count DESC, tag"""
+        ).fetchall()
+        return [
+            TagSummary(tag=row["tag"], event_count=int(row["event_count"]))
+            for row in rows
+        ]
 
     def source_profiles(self) -> dict[str, SourceInfo]:
         """读出所有数据源的静态属性，供可信度打分使用。"""

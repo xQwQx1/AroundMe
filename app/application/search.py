@@ -13,16 +13,13 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.application.errors import DatabaseNotReadyError
 from app.domain.enums import EventStatus
 from app.domain.geo import haversine_km
 from app.domain.models import Event, UserProfile, UserQuery
 from app.domain.ranking import EventScore, RankingWeights, rank_scores, score_event
 from app.infra.db.connection import connect
 from app.infra.db.repositories.event_repo import EventRepository
-
-
-class DatabaseNotReadyError(RuntimeError):
-    """数据库文件不存在，或者还没建表。需要先运行 init-db。"""
 
 
 @dataclass(frozen=True)

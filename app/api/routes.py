@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.health import check_health
-from app.api.schemas import HealthResponse
+from app.api.schemas import (
+    EventDetail,
+    HealthResponse,
+    SearchRequest,
+    SearchResponse,
+    SourceListResponse,
+    TagListResponse,
+)
+from app.api.search import load_event_detail, load_sources, load_tags, run_search
 from app.config import Settings, get_settings
 
 router = APIRouter()
@@ -14,3 +22,32 @@ router = APIRouter()
 @router.get("/health", response_model=HealthResponse, tags=["system"])
 def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
     return check_health(settings)
+
+
+@router.post("/search", response_model=SearchResponse, tags=["search"])
+def search(
+    request: SearchRequest,
+    settings: Settings = Depends(get_settings),
+) -> SearchResponse:
+    return run_search(settings, request)
+
+
+@router.get("/events/{event_id}", response_model=EventDetail, tags=["events"])
+def event_detail(
+    event_id: str,
+    settings: Settings = Depends(get_settings),
+) -> EventDetail:
+    detail = load_event_detail(settings, event_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"活动不存在：{event_id}")
+    return detail
+
+
+@router.get("/sources", response_model=SourceListResponse, tags=["system"])
+def sources(settings: Settings = Depends(get_settings)) -> SourceListResponse:
+    return load_sources(settings)
+
+
+@router.get("/tags", response_model=TagListResponse, tags=["system"])
+def tags(settings: Settings = Depends(get_settings)) -> TagListResponse:
+    return load_tags(settings)

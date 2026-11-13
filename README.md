@@ -12,7 +12,7 @@
 - [x] P0 工程骨架（配置、领域模型、数据库、种子数据、API、页面）
 - [x] P1 单源搜索管道（硬过滤、打分排序、CLI 搜索）
 - [x] P2 去重合并与可信度评估
-- [ ] P3 搜索 API 与界面
+- [x] P3 搜索 API 与界面
 - [ ] P4 LLM 层
 - [ ] P5 Agent 编排
 - [ ] P6 多源与韧性
@@ -69,6 +69,22 @@ uvicorn app.main:app --reload
 
 打开 <http://127.0.0.1:8000/docs> 可以看到接口文档，<http://127.0.0.1:8000/health> 是健康检查。
 
+| 接口 | 作用 |
+|---|---|
+| `GET /health` | 服务与数据库状态 |
+| `POST /search` | 按位置、兴趣、预算搜索活动 |
+| `GET /events/{id}` | 活动详情，含全部来源与可信度理由 |
+| `GET /sources` | 数据源列表及各自贡献的活动数 |
+| `GET /tags` | 标签及使用次数，给页面做兴趣选项 |
+
+搜索示例：
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/search `
+  -H "Content-Type: application/json" `
+  -d '{"radius_km": 8, "interests": ["爵士"], "budget_max_yuan": 200, "limit": 5}'
+```
+
 ### 启动页面
 
 另开一个终端：
@@ -76,6 +92,8 @@ uvicorn app.main:app --reload
 ```powershell
 streamlit run streamlit_app.py
 ```
+
+打开 <http://127.0.0.1:8501>，在左侧选兴趣、半径和预算，点“搜索”。
 
 ## 配置
 

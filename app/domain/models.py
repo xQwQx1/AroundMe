@@ -17,7 +17,7 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
-from app.domain.enums import BudgetLevel, EventStatus, ParseStatus
+from app.domain.enums import BudgetLevel, EventStatus, ParseStatus, SourceKind
 from app.domain.errors import DomainValidationError
 from app.domain.geo import GeoPoint
 from app.domain.trust import TrustAssessment
@@ -332,3 +332,39 @@ class RawRecord:
             _require_text(self.external_id, "external_id")
         _require_http_url(self.source_url, "source_url")
         _require_enum(self.parse_status, ParseStatus, "parse_status")
+
+
+@dataclass(frozen=True)
+class SourceSummary:
+    """一个数据源及它的统计信息，用于展示“数据从哪来”。"""
+
+    id: str
+    name: str
+    kind: SourceKind
+    reliability_prior: float
+    enabled: bool
+    event_count: int
+
+    def __post_init__(self) -> None:
+        _require_text(self.id, "id")
+        _require_text(self.name, "name")
+        _require_enum(self.kind, SourceKind, "kind")
+        if not 0 <= self.reliability_prior <= 1:
+            raise DomainValidationError(
+                "reliability_prior", "必须在 0 到 1 之间"
+            )
+        if self.event_count < 0:
+            raise DomainValidationError("event_count", "不能为负数")
+
+
+@dataclass(frozen=True)
+class TagSummary:
+    """一个标签及用过它的活动数量。"""
+
+    tag: str
+    event_count: int
+
+    def __post_init__(self) -> None:
+        _require_text(self.tag, "tag")
+        if self.event_count < 0:
+            raise DomainValidationError("event_count", "不能为负数")
