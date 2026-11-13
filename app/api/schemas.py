@@ -152,3 +152,55 @@ class TagOut(BaseModel):
 class TagListResponse(BaseModel):
     count: int
     items: list[TagOut]
+
+
+class ParseRequest(BaseModel):
+    """一句话搜索：用户用自然语言描述想要的活动。"""
+
+    text: str = Field(min_length=1, max_length=500)
+
+
+class ParsedQueryOut(BaseModel):
+    """解析出的条件。没提到的字段保持 None，交给客户端补默认值。"""
+
+    interests: list[str] = Field(default_factory=list)
+    radius_km: float | None = None
+    budget_max_yuan: float | None = None
+    days: int | None = None
+    lat: float | None = None
+    lng: float | None = None
+
+
+class ParseResponse(BaseModel):
+    source: Literal["llm", "rules"]
+    query: ParsedQueryOut
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ExtractRequest(BaseModel):
+    """粘贴一段活动介绍，抽取成结构化活动（只预览，不入库）。"""
+
+    text: str = Field(min_length=1, max_length=5000)
+
+
+class ExtractedEventOut(BaseModel):
+    title: str
+    summary: str
+    start_at: datetime
+    end_at: datetime | None = None
+    venue_name: str | None = None
+    address: str | None = None
+    city: str | None = None
+    price_min_cents: int
+    price_max_cents: int | None = None
+    is_free: bool
+    tags: list[str] = Field(default_factory=list)
+    booking_url: str | None = None
+    organizer: str | None = None
+    confidence: float
+
+
+class ExtractResponse(BaseModel):
+    source: Literal["llm"]
+    event: ExtractedEventOut
+    warnings: list[str] = Field(default_factory=list)

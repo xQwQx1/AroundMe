@@ -110,6 +110,42 @@ def fetch_tags(
     return _expect_object(payload)
 
 
+def parse_query(
+    base_url: str,
+    text: str,
+    *,
+    timeout: float = 30.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """把一句话解析成搜索条件。LLM 慢，所以超时给得比普通接口长。"""
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/parse"),
+        payload={"text": text},
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def extract_event(
+    base_url: str,
+    text: str,
+    *,
+    timeout: float = 60.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """从粘贴的文本里抽取活动字段。"""
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/extract"),
+        payload={"text": text},
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
 def _url(base_url: str, path: str) -> str:
     return f"{base_url.rstrip('/')}{path}"
 

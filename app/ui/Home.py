@@ -1,6 +1,6 @@
-"""AroundMe 首页：搜索附近活动。
+"""AroundMe 首页：一句话搜索 + 条件搜索 + 粘贴抽取。
 
-页面只做三件事：收集条件、调用 API、渲染结果。
+页面只做三件事：收集输入、调用 API、渲染结果。
 所有业务逻辑都在 API 后面，页面不直接读数据库。
 """
 
@@ -12,11 +12,21 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 
 from app.config import Settings, get_settings
-from app.ui.api_client import ApiError, fetch_health, fetch_tags, search_events
+from app.ui.api_client import (
+    ApiError,
+    extract_event,
+    fetch_health,
+    fetch_tags,
+    parse_query,
+    search_events,
+)
 
 RESULT_KEY = "search_result"
 ERROR_KEY = "search_error"
 TAG_KEY = "tag_options"
+PARSE_KEY = "parse_result"
+EXTRACT_KEY = "extract_result"
+INTEREST_KEY = "search_interests"
 
 TRUST_STYLES = {
     "A": ("green", "可信"),
@@ -39,15 +49,24 @@ def main() -> None:
     tag_options = _load_tag_options(settings)
     _render_sidebar(settings, tag_options)
 
+    _render_sentence_search(settings)
+    _render_parse_summary()
+
     error = st.session_state.get(ERROR_KEY)
     response = st.session_state.get(RESULT_KEY)
 
     if error:
         st.error(error)
     elif response is not None:
-        _render_results(response, city.timezone)
+        _render_results(
+            response,
+            city.timezone,
+            has_interests=bool(st.session_state.get(INTEREST_KEY)),
+        )
     else:
-        st.info("在左侧选好兴趣和范围，然后点“搜索”。")
+        st.info("用一句话描述，或在左侧选条件，然后点搜索。")
+
+    _render_paste(settings, city.timezone)
 
 
 def _render_status(settings: Settings) -> None:
@@ -78,6 +97,80 @@ def _load_tag_options(settings: Settings) -> list[str]:
     tags = [item["tag"] for item in payload.get("items", [])]
     st.session_state[TAG_KEY] = tags
     return tags
+
+
+def _render_sentence_search(settings: Settings) -> None:
+    with st.form("sentence_form"):
+        sentence = st.text_input(
+            "一句话描述你想要的活动",
+            placeholder="例：这周末想听点爵士，预算 200 以内，别太远",
+        )
+        submitted = st.form_submit_button("智能搜索", type="primary")
+
+    if not submitted:
+        return
+
+    if not sentence.strip():
+        st.warning("先写一句话，再点智能搜索。")
+        return
+
+    _run_text_search(settings, sentence.strip())
+
+
+def _run_text_search(settings: Settings, text: str) -> None:
+    """先解析，再用解析出的条件搜索。
+
+    两步分开的好处：解析结果可以展示给用户核对，
+    也能在解析失败时退回默认条件，而不是整个搜索失败。
+    """
+    try:
+        parsed = parse_query(settings.api_base_url, text)
+        query = parsed.get("query", {})
+        response = search_events(
+            settings.api_base_url,
+            lat=query.get("lat"),
+            lng=query.get("lng"),
+            radius_km=query.get("radius_km") or settings.city.default_radius_km,
+            interests=query.get("interests") or [],
+            budget_max_yuan=query.get("budget_max_yuan"),
+            days=query.get("days"),
+        )
+    except ApiError as exc:
+        st.session_state[RESULT_KEY] = None
+        st.session_state[PARSE_KEY] = None
+        st.session_state[ERROR_KEY] = str(exc)
+        return
+
+    st.session_state[RESULT_KEY] = response
+    st.session_state[PARSE_KEY] = parsed
+    st.session_state[INTEREST_KEY] = query.get("interests") or []
+    st.session_state[ERROR_KEY] = None
+
+
+def _render_parse_summary() -> None:
+    parsed = st.session_state.get(PARSE_KEY)
+    if not parsed:
+        return
+
+    query = parsed.get("query", {})
+    with st.expander("我理解到的条件", expanded=True):
+        source = "LLM" if parsed.get("source") == "llm" else "规则"
+        st.caption(f"解析方式：{source}")
+
+        parts = []
+        if query.get("interests"):
+            parts.append("兴趣：" + "、".join(query["interests"]))
+        if query.get("budget_max_yuan") is not None:
+            parts.append(f"预算：¥{query['budget_max_yuan']:g}")
+        if query.get("days"):
+            parts.append(f"未来 {query['days']} 天")
+        if query.get("radius_km"):
+            parts.append(f"半径 {query['radius_km']:g} 公里")
+
+        st.write("　".join(parts) if parts else "没有解析出具体条件，按默认条件搜索。")
+
+        for warning in parsed.get("warnings", []):
+            st.warning(warning)
 
 
 def _render_sidebar(settings: Settings, tag_options: list[str]) -> None:
@@ -113,10 +206,10 @@ def _render_sidebar(settings: Settings, tag_options: list[str]) -> None:
             submitted = st.form_submit_button("搜索", type="primary")
 
     if submitted:
-        _run_search(settings, interests, radius, budget, days, lat, lng)
+        _run_form_search(settings, interests, radius, budget, days, lat, lng)
 
 
-def _run_search(
+def _run_form_search(
     settings: Settings,
     interests: list[str],
     radius: float,
@@ -137,14 +230,19 @@ def _run_search(
         )
     except ApiError as exc:
         st.session_state[RESULT_KEY] = None
+        st.session_state[PARSE_KEY] = None
         st.session_state[ERROR_KEY] = str(exc)
         return
 
     st.session_state[RESULT_KEY] = response
+    st.session_state[PARSE_KEY] = None
+    st.session_state[INTEREST_KEY] = interests
     st.session_state[ERROR_KEY] = None
 
 
-def _render_results(response: dict, timezone_name: str) -> None:
+def _render_results(
+    response: dict, timezone_name: str, *, has_interests: bool = False
+) -> None:
     stats = response.get("stats", {})
     items = response.get("items", [])
 
@@ -160,6 +258,13 @@ def _render_results(response: dict, timezone_name: str) -> None:
     if not items:
         st.info("没有符合条件的活动。试试放大半径、提高预算，或少选几个兴趣。")
         return
+
+    # 用户点名了兴趣，但范围内一个都没命中：说清楚原因，而不是装作没事。
+    if has_interests and not any(item.get("matched_tags") for item in items):
+        st.info(
+            "当前范围里没有命中兴趣的活动，下面按距离和可信度排序。"
+            "可以放大半径再看看。"
+        )
 
     for index, item in enumerate(items, start=1):
         _render_item(index, item, timezone_name)
@@ -218,6 +323,53 @@ def _render_item(index: int, item: dict, timezone_name: str) -> None:
                     )
 
             st.caption(f"活动 id：{item['id']}")
+
+
+def _render_paste(settings: Settings, timezone_name: str) -> None:
+    with st.expander("粘贴一条活动，自动抽取字段"):
+        text = st.text_area(
+            "活动介绍",
+            height=160,
+            placeholder="把活动海报文案、公众号段落或报名页内容粘贴到这里",
+        )
+        if st.button("抽取"):
+            if not text.strip():
+                st.warning("先粘贴一段文本。")
+            else:
+                try:
+                    st.session_state[EXTRACT_KEY] = extract_event(
+                        settings.api_base_url, text.strip()
+                    )
+                except ApiError as exc:
+                    st.error(str(exc))
+
+        result = st.session_state.get(EXTRACT_KEY)
+        if result:
+            _render_extracted(result, timezone_name)
+
+
+def _render_extracted(result: dict, timezone_name: str) -> None:
+    event = result.get("event", {})
+
+    st.markdown(f"**{event.get('title', '未命名')}**")
+    st.caption(f"开始：{_format_time(event['start_at'], timezone_name)}")
+
+    place = " · ".join(
+        part for part in (event.get("venue_name"), event.get("address")) if part
+    )
+    if place:
+        st.caption(f"地点：{place}")
+
+    st.caption(
+        f"价格：{_format_price(event)}　"
+        f"抽取置信度：{event.get('confidence', 0):.2f}"
+    )
+
+    if event.get("tags"):
+        st.caption("标签：" + "、".join(event["tags"]))
+
+    for warning in result.get("warnings", []):
+        st.warning(warning)
 
 
 def _format_time(value: str, timezone_name: str) -> str:

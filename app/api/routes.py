@@ -5,9 +5,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.health import check_health
+from app.api.parse import extract_text, parse_text
 from app.api.schemas import (
     EventDetail,
+    ExtractRequest,
+    ExtractResponse,
     HealthResponse,
+    ParseRequest,
+    ParseResponse,
     SearchRequest,
     SearchResponse,
     SourceListResponse,
@@ -51,3 +56,19 @@ def sources(settings: Settings = Depends(get_settings)) -> SourceListResponse:
 @router.get("/tags", response_model=TagListResponse, tags=["system"])
 def tags(settings: Settings = Depends(get_settings)) -> TagListResponse:
     return load_tags(settings)
+
+
+@router.post("/parse", response_model=ParseResponse, tags=["llm"])
+def parse(
+    request: ParseRequest,
+    settings: Settings = Depends(get_settings),
+) -> ParseResponse:
+    return parse_text(settings, request)
+
+
+@router.post("/extract", response_model=ExtractResponse, tags=["llm"])
+def extract(
+    request: ExtractRequest,
+    settings: Settings = Depends(get_settings),
+) -> ExtractResponse:
+    return extract_text(settings, request)

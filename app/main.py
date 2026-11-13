@@ -12,6 +12,7 @@ from app.api.routes import router
 from app.application.errors import DatabaseNotReadyError
 from app.config import get_settings
 from app.domain.errors import DomainValidationError
+from app.llm.errors import LlmError
 
 
 def create_app() -> FastAPI:
@@ -34,6 +35,11 @@ def create_app() -> FastAPI:
             status_code=422,
             content={"detail": f"{exc.field}: {exc.message}"},
         )
+
+    # 502：上游 LLM 出错，不是客户端的错，也不是本服务的 bug。
+    @app.exception_handler(LlmError)
+    async def _llm_error(_request: Request, exc: LlmError) -> JSONResponse:
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     return app
 

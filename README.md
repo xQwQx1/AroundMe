@@ -13,7 +13,7 @@
 - [x] P1 单源搜索管道（硬过滤、打分排序、CLI 搜索）
 - [x] P2 去重合并与可信度评估
 - [x] P3 搜索 API 与界面
-- [ ] P4 LLM 层
+- [x] P4 LLM 层（一句话解析、粘贴抽取、规则降级）
 - [ ] P5 Agent 编排
 - [ ] P6 多源与韧性
 - [ ] P7 推荐与反馈
@@ -76,6 +76,8 @@ uvicorn app.main:app --reload
 | `GET /events/{id}` | 活动详情，含全部来源与可信度理由 |
 | `GET /sources` | 数据源列表及各自贡献的活动数 |
 | `GET /tags` | 标签及使用次数，给页面做兴趣选项 |
+| `POST /parse` | 一句话 → 结构化搜索条件（LLM，失败退回规则） |
+| `POST /extract` | 粘贴活动文本 → 结构化活动（只预览，不入库） |
 
 搜索示例：
 
@@ -94,6 +96,27 @@ streamlit run streamlit_app.py
 ```
 
 打开 <http://127.0.0.1:8501>，在左侧选兴趣、半径和预算，点“搜索”。
+
+页面顶部还可以直接写一句话：
+
+```
+这周末想听点爵士，预算 200 以内
+```
+
+它会被解析成 `interests / days / budget_max_yuan / radius_km` 再搜索。
+
+- **不配 LLM 也能用**：默认走规则解析（关键词 + 正则），结果是确定的。
+- 要启用 DeepSeek：在 `.env` 里设置
+
+```powershell
+AROUNDME_ENABLE_LLM=true
+AROUNDME_LLM_API_KEY=sk-...
+```
+
+- LLM 调用失败、超时、返回格式不对时，自动退回规则解析，并在响应的 `warnings` 里说明原因。
+- 同一句话会命中进程内缓存，不重复计费。
+
+`POST /extract` 需要 LLM；未启用时返回 503。抽取结果是预览，不会写库。
 
 ## 配置
 
