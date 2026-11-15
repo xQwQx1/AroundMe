@@ -58,7 +58,7 @@ def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
     return SearchResponse(
         city=city.name,
         count=len(result.items),
-        items=[_to_item(score) for score in result.items],
+        items=[to_search_item(score) for score in result.items],
         stats=SearchStats(**asdict(result.stats)),
     )
 
@@ -106,7 +106,7 @@ def load_tags(settings: Settings) -> TagListResponse:
     return TagListResponse(count=len(items), items=items)
 
 
-def _to_item(score: EventScore) -> SearchItem:
+def to_search_item(score: EventScore) -> SearchItem:
     return SearchItem(
         **_base_fields(score.event),
         trust=_to_trust(score.event),

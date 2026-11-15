@@ -14,7 +14,7 @@
 - [x] P2 去重合并与可信度评估
 - [x] P3 搜索 API 与界面
 - [x] P4 LLM 层（一句话解析、粘贴抽取、规则降级）
-- [ ] P5 Agent 编排
+- [x] P5 Agent 编排（工具集、自写 tool loop、执行轨迹）
 - [ ] P6 多源与韧性
 - [ ] P7 推荐与反馈
 - [ ] P8 评估与打磨
@@ -78,6 +78,7 @@ uvicorn app.main:app --reload
 | `GET /tags` | 标签及使用次数，给页面做兴趣选项 |
 | `POST /parse` | 一句话 → 结构化搜索条件（LLM，失败退回规则） |
 | `POST /extract` | 粘贴活动文本 → 结构化活动（只预览，不入库） |
+| `POST /agent` | 多步 Agent：模型自己决定搜索、换条件、查详情 |
 
 搜索示例：
 
@@ -117,6 +118,28 @@ AROUNDME_LLM_API_KEY=sk-...
 - 同一句话会命中进程内缓存，不重复计费。
 
 `POST /extract` 需要 LLM；未启用时返回 503。抽取结果是预览，不会写库。
+
+### Agent 模式（可选）
+
+固定管道是“解析 → 搜索 → 展示”，一条路走到底。Agent 模式会让模型看结果再决定下一步：
+
+```
+用户提问 → 调 search_events → 结果太少 → 自己决定放大半径重搜 → 给出推荐
+```
+
+页面上勾选“Agent 模式”，或直接调接口：
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/agent `
+  -H "Content-Type: application/json" `
+  -d '{"question": "周末想听点音乐，预算 150 以内"}'
+```
+
+- 必须显式开启：`AROUNDME_ENABLE_AGENT=true`，否则返回 503。
+- 想真正多步决策还要开 LLM：`AROUNDME_ENABLE_LLM=true` + API key。
+- 只开 Agent 不开 LLM 时，自动退化成规则管道，仍然能返回结果。
+- 三重预算：最多 6 步、20 秒、2 万 token；任何一项超了都会停下来并返回已有结果。
+- 每次工具调用都会写进 `tool_call` 表，响应里的 `trace` 可以看到每一步。
 
 ## 配置
 

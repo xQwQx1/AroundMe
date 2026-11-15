@@ -21,21 +21,14 @@ from app.api.schemas import (
 )
 from app.application.catalog import list_tags
 from app.config import Settings
-from app.llm.client import ChatConfig
 from app.llm.extract import extract_event_from_text
 from app.llm.query import parse_query_text
+from app.llm.settings import chat_config_from_settings
 
 
-def build_llm_config(settings: Settings) -> ChatConfig | None:
-    """没有开关或没有密钥就返回 None，调用方据此降级。"""
-    if not settings.enable_llm or not settings.llm_api_key:
-        return None
-    return ChatConfig(
-        base_url=settings.llm_base_url,
-        model=settings.llm_model,
-        api_key=settings.llm_api_key,
-        timeout=settings.llm_timeout_seconds,
-    )
+def build_llm_config(settings: Settings):
+    """兼容旧调用：真正的构造逻辑在 app.llm.settings。"""
+    return chat_config_from_settings(settings)
 
 
 def parse_text(settings: Settings, request: ParseRequest) -> ParseResponse:

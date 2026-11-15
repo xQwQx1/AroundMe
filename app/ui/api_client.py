@@ -146,6 +146,24 @@ def extract_event(
     return _expect_object(payload)
 
 
+def run_agent(
+    base_url: str,
+    question: str,
+    *,
+    timeout: float = 90.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """Agent 模式：可能走多轮工具调用，超时给得更宽。"""
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/agent"),
+        payload={"question": question},
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
 def _url(base_url: str, path: str) -> str:
     return f"{base_url.rstrip('/')}{path}"
 

@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from app.api.agent import run_agent_request
 from app.api.health import check_health
 from app.api.parse import extract_text, parse_text
 from app.api.schemas import (
+    AgentRequest,
+    AgentResponse,
     EventDetail,
     ExtractRequest,
     ExtractResponse,
@@ -72,3 +75,11 @@ def extract(
     settings: Settings = Depends(get_settings),
 ) -> ExtractResponse:
     return extract_text(settings, request)
+
+
+@router.post("/agent", response_model=AgentResponse, tags=["agent"])
+def agent(
+    request: AgentRequest,
+    settings: Settings = Depends(get_settings),
+) -> AgentResponse:
+    return run_agent_request(settings, request)

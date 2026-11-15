@@ -18,6 +18,7 @@ from app.ui.api_client import (
     fetch_health,
     fetch_tags,
     parse_query,
+    run_agent,
     search_events,
 )
 
@@ -27,6 +28,7 @@ TAG_KEY = "tag_options"
 PARSE_KEY = "parse_result"
 EXTRACT_KEY = "extract_result"
 INTEREST_KEY = "search_interests"
+AGENT_KEY = "agent_result"
 
 TRUST_STYLES = {
     "A": ("green", "可信"),
@@ -54,9 +56,12 @@ def main() -> None:
 
     error = st.session_state.get(ERROR_KEY)
     response = st.session_state.get(RESULT_KEY)
+    agent_result = st.session_state.get(AGENT_KEY)
 
     if error:
         st.error(error)
+    elif agent_result is not None:
+        _render_agent(agent_result, city.timezone)
     elif response is not None:
         _render_results(
             response,
@@ -105,6 +110,10 @@ def _render_sentence_search(settings: Settings) -> None:
             "一句话描述你想要的活动",
             placeholder="例：这周末想听点爵士，预算 200 以内，别太远",
         )
+        use_agent = st.checkbox(
+            "Agent 模式：让模型自己决定是否调整条件（需要 LLM）",
+            value=False,
+        )
         submitted = st.form_submit_button("智能搜索", type="primary")
 
     if not submitted:
@@ -114,15 +123,19 @@ def _render_sentence_search(settings: Settings) -> None:
         st.warning("先写一句话，再点智能搜索。")
         return
 
-    _run_text_search(settings, sentence.strip())
+    _run_text_search(settings, sentence.strip(), use_agent=use_agent)
 
 
-def _run_text_search(settings: Settings, text: str) -> None:
+def _run_text_search(settings: Settings, text: str, *, use_agent: bool) -> None:
     """先解析，再用解析出的条件搜索。
 
     两步分开的好处：解析结果可以展示给用户核对，
     也能在解析失败时退回默认条件，而不是整个搜索失败。
     """
+    if use_agent:
+        _run_agent_search(settings, text)
+        return
+
     try:
         parsed = parse_query(settings.api_base_url, text)
         query = parsed.get("query", {})
@@ -138,12 +151,30 @@ def _run_text_search(settings: Settings, text: str) -> None:
     except ApiError as exc:
         st.session_state[RESULT_KEY] = None
         st.session_state[PARSE_KEY] = None
+        st.session_state[AGENT_KEY] = None
         st.session_state[ERROR_KEY] = str(exc)
         return
 
     st.session_state[RESULT_KEY] = response
     st.session_state[PARSE_KEY] = parsed
     st.session_state[INTEREST_KEY] = query.get("interests") or []
+    st.session_state[AGENT_KEY] = None
+    st.session_state[ERROR_KEY] = None
+
+
+def _run_agent_search(settings: Settings, text: str) -> None:
+    try:
+        result = run_agent(settings.api_base_url, text)
+    except ApiError as exc:
+        st.session_state[AGENT_KEY] = None
+        st.session_state[RESULT_KEY] = None
+        st.session_state[PARSE_KEY] = None
+        st.session_state[ERROR_KEY] = str(exc)
+        return
+
+    st.session_state[AGENT_KEY] = result
+    st.session_state[RESULT_KEY] = None
+    st.session_state[PARSE_KEY] = None
     st.session_state[ERROR_KEY] = None
 
 
@@ -237,7 +268,40 @@ def _run_form_search(
     st.session_state[RESULT_KEY] = response
     st.session_state[PARSE_KEY] = None
     st.session_state[INTEREST_KEY] = interests
+    st.session_state[AGENT_KEY] = None
     st.session_state[ERROR_KEY] = None
+
+
+def _render_agent(result: dict, timezone_name: str) -> None:
+    mode = result.get("mode")
+    label = "Agent" if mode == "agent" else "降级（规则管道）"
+
+    st.subheader("Agent 结果")
+    st.caption(
+        f"模式：{label} · 步数 {result.get('steps', 0)} · "
+        f"tokens {result.get('tokens', 0)}"
+    )
+
+    if result.get("stopped_reason"):
+        st.caption(f"停止原因：{result['stopped_reason']}")
+
+    st.markdown(result.get("answer", ""))
+
+    trace = result.get("trace", [])
+    if trace:
+        with st.expander(f"执行过程（{len(trace)} 次工具调用）"):
+            for entry in trace:
+                st.markdown(
+                    f"- 第 {entry['step']} 步 `{entry['tool']}` · "
+                    f"{entry['status']} · {entry['latency_ms']} ms"
+                )
+            st.json(trace)
+
+    items = result.get("items", [])
+    if items:
+        st.divider()
+        for index, item in enumerate(items, start=1):
+            _render_item(index, item, timezone_name)
 
 
 def _render_results(

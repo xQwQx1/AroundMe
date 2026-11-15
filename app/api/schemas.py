@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -204,3 +204,31 @@ class ExtractResponse(BaseModel):
     source: Literal["llm"]
     event: ExtractedEventOut
     warnings: list[str] = Field(default_factory=list)
+
+
+class AgentRequest(BaseModel):
+    """Agent 模式：把一句话交给会多步决策的助手。"""
+
+    question: str = Field(min_length=1, max_length=500)
+
+
+class AgentTraceOut(BaseModel):
+    """一次工具调用的公开记录。参数和结果摘要都保留，便于排查。"""
+
+    step: int
+    tool: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    summary: str
+    latency_ms: int
+
+
+class AgentResponse(BaseModel):
+    mode: Literal["agent", "fallback"]
+    answer: str
+    items: list[SearchItem] = Field(default_factory=list)
+    shortlist: list[str] = Field(default_factory=list)
+    trace: list[AgentTraceOut] = Field(default_factory=list)
+    stopped_reason: str | None = None
+    steps: int
+    tokens: int

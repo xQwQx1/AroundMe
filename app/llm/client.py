@@ -36,23 +36,44 @@ class ChatConfig:
             raise ValueError("api_key 不能为空")
 
 
-def chat_json(
-    config: ChatConfig,
-    messages: list[dict[str, str]],
-    *,
-    client: httpx.Client | None = None,
-) -> dict[str, Any]:
-    """发一次对话请求，把回复解析成 JSON 对象。
+@dataclass(frozen=True)
+class ChatReply:
+    """一次对话回复。message 保留原始结构，方便多轮工具调用原样回填。"""
 
-    temperature=0 和 response_format=json_object 都是为了“少发挥、输出稳定”。
+    message: dict[str, Any]
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+
+def chat_completion(
+    config: ChatConfig,
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    client: httpx.Client | None = None,
+) -> ChatReply:
+    """发一次对话请求，返回 assistant 消息和 token 用量。
+
+    - 不传 tools：要求模型返回 JSON 对象（解析查询、抽取活动用）。
+    - 传 tools：走标准 function calling（Agent 用），不加 response_format，
+      因为多数兼容实现不允许两者同时出现。
     """
     url = f"{config.base_url.rstrip('/')}/chat/completions"
-    payload = {
+    payload: dict[str, Any] = {
         "model": config.model,
         "messages": messages,
         "temperature": config.temperature,
-        "response_format": {"type": "json_object"},
     }
+    if tools:
+        payload["tools"] = tools
+        payload["tool_choice"] = "auto"
+    else:
+        payload["response_format"] = {"type": "json_object"}
+
     headers = {"Authorization": f"Bearer {config.api_key}"}
 
     try:
@@ -75,7 +96,32 @@ def chat_json(
     except ValueError as exc:
         raise LlmError("LLM 返回的不是 JSON") from exc
 
-    content = _extract_content(data)
+    message = _extract_message(data)
+    usage = data.get("usage") if isinstance(data, dict) else None
+    prompt_tokens = 0
+    completion_tokens = 0
+    if isinstance(usage, dict):
+        prompt_tokens = int(usage.get("prompt_tokens") or 0)
+        completion_tokens = int(usage.get("completion_tokens") or 0)
+
+    return ChatReply(
+        message=message,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+    )
+
+
+def chat_json(
+    config: ChatConfig,
+    messages: list[dict[str, str]],
+    *,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """发一次对话请求，把回复解析成 JSON 对象。"""
+    reply = chat_completion(config, messages, client=client)
+    content = reply.message.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise LlmError("LLM 返回的内容为空")
     return loads_json_object(content)
 
 
@@ -105,15 +151,15 @@ def loads_json_object(raw: str) -> dict[str, Any]:
     return payload
 
 
-def _extract_content(data: Any) -> str:
+def _extract_message(data: Any) -> dict[str, Any]:
     try:
-        content = data["choices"][0]["message"]["content"]
+        message = data["choices"][0]["message"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise LlmError("LLM 响应缺少 choices[0].message.content") from exc
+        raise LlmError("LLM 响应缺少 choices[0].message") from exc
 
-    if not isinstance(content, str) or not content.strip():
-        raise LlmError("LLM 返回的内容为空")
-    return content
+    if not isinstance(message, dict):
+        raise LlmError("LLM 响应的 message 不是对象")
+    return message
 
 
 def _short(text: str, limit: int = 200) -> str:
