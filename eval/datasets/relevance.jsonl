@@ -1,0 +1,5 @@
+{"name": "爵士", "interests": ["爵士"], "radius_km": 30, "grades": {"seed-001": 2, "json-102": 1}}
+{"name": "展览", "interests": ["展览"], "radius_km": 30, "grades": {"seed-002": 2, "alt-103": 1, "seed-013": 1}}
+{"name": "亲子预算100", "interests": ["亲子"], "radius_km": 30, "budget_max_yuan": 100, "grades": {"seed-013": 2, "seed-025": 2, "seed-010": 1, "seed-002": 1}}
+{"name": "跑步与户外", "interests": ["跑步", "户外"], "radius_km": 30, "grades": {"seed-004": 2, "seed-008": 2, "seed-020": 2, "seed-016": 1}}
+{"name": "音乐预算300", "interests": ["音乐"], "radius_km": 20, "budget_max_yuan": 300, "grades": {"seed-007": 2, "seed-011": 2, "seed-023": 1, "json-102": 1}}
