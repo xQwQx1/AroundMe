@@ -7,15 +7,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.agent import run_agent_request
 from app.api.health import check_health
 from app.api.parse import extract_text, parse_text
+from app.api.profile import load_profile, submit_feedback
 from app.api.schemas import (
     AgentRequest,
     AgentResponse,
     EventDetail,
     ExtractRequest,
     ExtractResponse,
+    FeedbackRequest,
+    FeedbackResponse,
     HealthResponse,
     ParseRequest,
     ParseResponse,
+    ProfileOut,
     SearchRequest,
     SearchResponse,
     SourceListResponse,
@@ -83,3 +87,19 @@ def agent(
     settings: Settings = Depends(get_settings),
 ) -> AgentResponse:
     return run_agent_request(settings, request)
+
+
+@router.get("/profile/{profile_id}", response_model=ProfileOut, tags=["profile"])
+def profile(
+    profile_id: str,
+    settings: Settings = Depends(get_settings),
+) -> ProfileOut:
+    return load_profile(settings, profile_id)
+
+
+@router.post("/feedback", response_model=FeedbackResponse, tags=["profile"])
+def feedback(
+    request: FeedbackRequest,
+    settings: Settings = Depends(get_settings),
+) -> FeedbackResponse:
+    return submit_feedback(settings, request)

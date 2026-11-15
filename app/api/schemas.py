@@ -29,15 +29,16 @@ class HealthResponse(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    """一次搜索请求。中心点不传就用城市中心。"""
+    """一次搜索请求。中心点不传就用城市中心，带画像时用画像默认值。"""
 
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
-    radius_km: float = Field(default=5.0, ge=0.5, le=50)
+    radius_km: float | None = Field(default=None, ge=0.5, le=50)
     interests: list[str] = Field(default_factory=list, max_length=20)
     budget_max_yuan: float | None = Field(default=None, ge=0)
     days: int | None = Field(default=None, ge=1, le=365)
     limit: int = Field(default=10, ge=1, le=100)
+    profile_id: str | None = Field(default=None, max_length=64)
 
     @model_validator(mode="after")
     def _center_must_be_complete(self) -> SearchRequest:
@@ -94,6 +95,8 @@ class SearchItem(BaseModel):
     score: float
     matched_tags: list[str] = Field(default_factory=list)
     sources: list[SourceRef] = Field(default_factory=list)
+    reasons: list[str] = Field(default_factory=list)
+    components: dict[str, float] = Field(default_factory=dict)
 
 
 class SearchResponse(BaseModel):
@@ -235,3 +238,24 @@ class AgentResponse(BaseModel):
     stopped_reason: str | None = None
     steps: int
     tokens: int
+
+
+class ProfileOut(BaseModel):
+    id: str
+    home_lat: float | None = None
+    home_lng: float | None = None
+    interests: dict[str, float] = Field(default_factory=dict)
+    budget_level: str
+    default_radius_km: float
+
+
+class FeedbackRequest(BaseModel):
+    profile_id: str = Field(min_length=1, max_length=64)
+    event_id: str = Field(min_length=1, max_length=100)
+    action: Literal["click", "save", "hide", "visit"]
+
+
+class FeedbackResponse(BaseModel):
+    profile: ProfileOut
+    action: str
+    event_id: str

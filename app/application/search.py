@@ -11,9 +11,11 @@ from __future__ import annotations
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app.application.errors import DatabaseNotReadyError
+from app.domain.diversity import diversify
 from app.domain.enums import EventStatus
 from app.domain.geo import haversine_km
 from app.domain.models import Event, UserProfile, UserQuery
@@ -52,8 +54,16 @@ def search_events(
     profile: UserProfile | None = None,
     *,
     weights: RankingWeights | None = None,
+    seen_actions: dict[str, str] | None = None,
+    popularity: dict[str, float] | None = None,
+    diversify_results: bool = False,
+    now: datetime | None = None,
 ) -> SearchResult:
-    """按查询条件搜索活动，返回排好序的结果和漏斗统计。"""
+    """按查询条件搜索活动，返回排好序的结果和漏斗统计。
+
+    seen_actions / popularity 来自反馈表，用于新颖度和热度；
+    diversify_results 打开后会限制同类/同场馆的数量。
+    """
     path = Path(db_path)
     if not path.exists():
         raise DatabaseNotReadyError(f"数据库不存在：{path}")
@@ -72,6 +82,7 @@ def search_events(
 
     interest_weights = _effective_interests(query, profile)
     weights = weights or RankingWeights()
+    moment = now or datetime.now(timezone.utc)
 
     excluded: Counter[str] = Counter()
     scored: list[EventScore] = []
@@ -109,16 +120,26 @@ def search_events(
                 radius_km=query.radius_km,
                 interest_weights=interest_weights,
                 weights=weights,
+                time_window=query.time_window,
+                budget_max_cents=query.budget_max_cents,
+                now=moment,
+                seen_action=(seen_actions or {}).get(event.id or ""),
+                popularity=(popularity or {}).get(event.id or ""),
             )
         )
 
     ranked = rank_scores(scored)
+    if diversify_results:
+        items = diversify(ranked, limit=query.limit)
+    else:
+        items = ranked[: query.limit]
+
     stats = SearchStats(
         candidates=len(events),
         matched=len(ranked),
         **excluded,
     )
-    return SearchResult(query=query, items=ranked[: query.limit], stats=stats)
+    return SearchResult(query=query, items=items, stats=stats)
 
 
 def _effective_interests(

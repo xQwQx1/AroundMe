@@ -44,6 +44,7 @@ def search_events(
     budget_max_yuan: float | None = None,
     days: int | None = None,
     limit: int = 10,
+    profile_id: str | None = None,
     timeout: float = 8.0,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
@@ -59,6 +60,8 @@ def search_events(
         body["budget_max_yuan"] = budget_max_yuan
     if days is not None:
         body["days"] = days
+    if profile_id:
+        body["profile_id"] = profile_id
 
     payload = _request_json(
         "POST",
@@ -158,6 +161,45 @@ def run_agent(
         "POST",
         _url(base_url, "/agent"),
         payload={"question": question},
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def fetch_profile(
+    base_url: str,
+    profile_id: str,
+    *,
+    timeout: float = 5.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    payload = _request_json(
+        "GET",
+        _url(base_url, f"/profile/{quote(profile_id, safe='')}"),
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def post_feedback(
+    base_url: str,
+    *,
+    profile_id: str,
+    event_id: str,
+    action: str,
+    timeout: float = 5.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/feedback"),
+        payload={
+            "profile_id": profile_id,
+            "event_id": event_id,
+            "action": action,
+        },
         timeout=timeout,
         client=client,
     )

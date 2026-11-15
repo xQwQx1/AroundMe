@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.domain.errors import DomainValidationError
+from app.domain.models import TimeWindow
 from app.domain.ranking import RankingWeights, rank_scores, score_event
 from app.domain.trust import TrustAssessment
 from tests.factories import make_event
@@ -57,12 +58,24 @@ def test_missing_trust_gets_neutral_score() -> None:
 
 
 def test_no_interests_renormalizes_weights() -> None:
-    # 没有兴趣时只剩距离和可信度：权重 0.3 和 0.2 重新归一化。
+    # 没有兴趣时，兴趣分量退出，其余分量重新归一化。
     score = _score(make_event(trust=None), distance_km=0.0, interests={})
 
-    expected = (0.3 * 1.0 + 0.2 * 0.5) / 0.5
+    weights = RankingWeights()
+    active = {
+        "distance": 1.0,
+        "trust": 0.5,
+        "freshness": 1.0,
+        "novelty": 1.0,
+        "popularity": 0.5,
+    }
+    expected = sum(getattr(weights, name) * value for name, value in active.items()) / sum(
+        getattr(weights, name) for name in active
+    )
+
     assert score.total == pytest.approx(expected)
     assert score.interest_score == 0.0
+    assert "interest" not in score.components
 
 
 def test_interest_score_is_capped_at_one() -> None:
@@ -126,16 +139,121 @@ def test_weights_must_be_between_zero_and_one(field: str) -> None:
 
 def test_weights_cannot_all_be_zero() -> None:
     with pytest.raises(DomainValidationError) as exc:
-        RankingWeights(interest=0.0, distance=0.0, trust=0.0)
+        RankingWeights(
+            interest=0.0,
+            distance=0.0,
+            time=0.0,
+            budget=0.0,
+            trust=0.0,
+            freshness=0.0,
+            novelty=0.0,
+            popularity=0.0,
+        )
     assert exc.value.field == "weights"
 
 
 def test_zero_weight_components_still_need_something_to_score() -> None:
-    # 兴趣权重给满，但用户没填兴趣；距离和可信度权重是 0，没有可算的分量。
+    # 只有兴趣有权重，但用户没填兴趣：没有任何可算的分量。
     with pytest.raises(DomainValidationError) as exc:
         _score(
             make_event(),
             interests={},
-            weights=RankingWeights(interest=1.0, distance=0.0, trust=0.0),
+            weights=RankingWeights(
+                interest=1.0,
+                distance=0.0,
+                time=0.0,
+                budget=0.0,
+                trust=0.0,
+                freshness=0.0,
+                novelty=0.0,
+                popularity=0.0,
+            ),
         )
     assert exc.value.field == "weights"
+
+
+# ---------- P7 新分量 ----------
+
+
+def test_time_window_scores_overlap_ratio() -> None:
+    window = TimeWindow(start=START, end=START + timedelta(hours=2))
+    event = make_event(
+        start_at=START + timedelta(hours=1),
+        end_at=START + timedelta(hours=3),
+    )
+
+    score = score_event(
+        event,
+        distance_km=0.0,
+        radius_km=5.0,
+        interest_weights={},
+        time_window=window,
+    )
+
+    assert score.components["time"] == pytest.approx(0.5)
+
+
+def test_budget_prefers_cheaper_option() -> None:
+    cheap = make_event(is_free=False, price_min_cents=5000, price_max_cents=5000)
+    pricey = make_event(is_free=False, price_min_cents=9000, price_max_cents=9000)
+
+    cheap_score = score_event(
+        cheap,
+        distance_km=0.0,
+        radius_km=5.0,
+        interest_weights={},
+        budget_max_cents=10000,
+    )
+    pricey_score = score_event(
+        pricey,
+        distance_km=0.0,
+        radius_km=5.0,
+        interest_weights={},
+        budget_max_cents=10000,
+    )
+
+    assert cheap_score.components["budget"] > pricey_score.components["budget"]
+
+
+def test_hidden_event_loses_novelty() -> None:
+    fresh = score_event(make_event(), distance_km=1.0, radius_km=5.0, interest_weights={})
+    hidden = score_event(
+        make_event(),
+        distance_km=1.0,
+        radius_km=5.0,
+        interest_weights={},
+        seen_action="hide",
+    )
+
+    assert hidden.components["novelty"] == 0.0
+    assert hidden.total < fresh.total
+
+
+def test_popular_event_scores_higher() -> None:
+    low = score_event(
+        make_event(), distance_km=1.0, radius_km=5.0, interest_weights={}, popularity=0.1
+    )
+    high = score_event(
+        make_event(), distance_km=1.0, radius_km=5.0, interest_weights={}, popularity=0.9
+    )
+
+    assert high.total > low.total
+
+
+def test_reasons_mention_interest_and_distance() -> None:
+    score = _score(
+        make_event(tags=("爵士",)), distance_km=0.5, interests={"爵士": 1.0}
+    )
+    text = " ".join(score.reasons)
+
+    assert "爵士" in text
+    assert "步行" in text
+
+
+def test_components_only_include_active_conditions() -> None:
+    score = _score(make_event(), interests={})
+
+    assert "interest" not in score.components
+    assert "time" not in score.components
+    assert "budget" not in score.components
+    assert "distance" in score.components

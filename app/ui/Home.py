@@ -16,12 +16,16 @@ from app.ui.api_client import (
     ApiError,
     extract_event,
     fetch_health,
+    fetch_profile,
     fetch_sources,
     fetch_tags,
     parse_query,
+    post_feedback,
     run_agent,
     search_events,
 )
+
+PROFILE_ID = "demo-user"
 
 RESULT_KEY = "search_result"
 ERROR_KEY = "search_error"
@@ -71,6 +75,9 @@ def main() -> None:
         )
     else:
         st.info("用一句话描述，或在左侧选条件，然后点搜索。")
+
+    # 画像放在结果之后渲染：用户点“收藏/隐藏”后，同一轮就能看到权重变化。
+    _render_profile_sidebar(settings)
 
     _render_paste(settings, city.timezone)
     _render_sources(settings)
@@ -128,6 +135,41 @@ def _render_sentence_search(settings: Settings) -> None:
     _run_text_search(settings, sentence.strip(), use_agent=use_agent)
 
 
+def _render_profile_sidebar(settings: Settings) -> None:
+    with st.sidebar:
+        st.divider()
+        st.subheader("我的画像")
+        try:
+            profile = fetch_profile(settings.api_base_url, PROFILE_ID)
+        except ApiError as exc:
+            st.caption(f"读取画像失败：{exc}")
+            return
+
+        interests = profile.get("interests", {})
+        if not interests:
+            st.caption("还没有反馈。点结果里的“收藏/隐藏”，画像会慢慢长出来。")
+            return
+
+        top = sorted(interests.items(), key=lambda item: (-item[1], item[0]))[:5]
+        for tag, weight in top:
+            st.progress(min(1.0, float(weight)), text=f"{tag} {weight:.2f}")
+
+
+def _send_feedback(event_id: str, action: str) -> None:
+    try:
+        post_feedback(
+            get_settings().api_base_url,
+            profile_id=PROFILE_ID,
+            event_id=event_id,
+            action=action,
+        )
+    except ApiError as exc:
+        st.error(f"反馈失败：{exc}")
+        return
+
+    st.toast("已记录，下次搜索会参考你的偏好")
+
+
 def _run_text_search(settings: Settings, text: str, *, use_agent: bool) -> None:
     """先解析，再用解析出的条件搜索。
 
@@ -149,6 +191,7 @@ def _run_text_search(settings: Settings, text: str, *, use_agent: bool) -> None:
             interests=query.get("interests") or [],
             budget_max_yuan=query.get("budget_max_yuan"),
             days=query.get("days"),
+            profile_id=PROFILE_ID,
         )
     except ApiError as exc:
         st.session_state[RESULT_KEY] = None
@@ -260,6 +303,7 @@ def _run_form_search(
             interests=interests,
             budget_max_yuan=budget if budget > 0 else None,
             days=days if days > 0 else None,
+            profile_id=PROFILE_ID,
         )
     except ApiError as exc:
         st.session_state[RESULT_KEY] = None
@@ -364,6 +408,16 @@ def _render_item(index: int, item: dict, timezone_name: str) -> None:
         )
         if place:
             st.caption(f"地点：{place}")
+
+        reasons = item.get("reasons") or []
+        if reasons:
+            st.caption("推荐理由：" + "；".join(reasons))
+
+        actions = st.columns([1, 1, 5])
+        if actions[0].button("收藏", key=f"save-{item['id']}"):
+            _send_feedback(item["id"], "save")
+        if actions[1].button("隐藏", key=f"hide-{item['id']}"):
+            _send_feedback(item["id"], "hide")
 
         with st.expander("详情与来源"):
             st.write(item.get("summary") or "（暂无简介）")

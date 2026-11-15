@@ -25,6 +25,7 @@ from app.api.schemas import (
     TrustOut,
 )
 from app.application.catalog import get_event, list_sources, list_tags
+from app.application.profile_service import load_profile_context
 from app.application.search import search_events
 from app.application.source_health import load_health
 from app.config import Settings
@@ -33,20 +34,49 @@ from app.domain.models import Event, TimeWindow, UserQuery
 from app.domain.ranking import EventScore
 
 
+BUDGET_BY_LEVEL = {
+    "free": 0,
+    "low": 5_000,
+    "medium": 20_000,
+    "high": 50_000,
+}
+
+
 def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
     city = settings.city
     now = datetime.now(timezone.utc)
 
+    context = None
+    if request.profile_id:
+        context = load_profile_context(
+            settings.database_path, request.profile_id
+        )
+
+    profile = context.profile if context else None
+    if request.lat is not None and request.lng is not None:
+        center = GeoPoint(request.lat, request.lng)
+    elif profile is not None and profile.home is not None:
+        center = profile.home
+    else:
+        center = GeoPoint(city.center_lat, city.center_lng)
+
+    radius_km = request.radius_km
+    if radius_km is None:
+        radius_km = (
+            profile.default_radius_km if profile else city.default_radius_km
+        )
+
+    budget_cents = _yuan_to_cents(request.budget_max_yuan)
+    if budget_cents is None and profile is not None:
+        budget_cents = BUDGET_BY_LEVEL.get(profile.budget_level.value)
+
     query = UserQuery(
-        center=GeoPoint(
-            request.lat if request.lat is not None else city.center_lat,
-            request.lng if request.lng is not None else city.center_lng,
-        ),
+        center=center,
         city=city.name,
-        radius_km=request.radius_km,
+        radius_km=radius_km,
         # 重复的兴趣只保留一个，顺序不变。
         interests=tuple(dict.fromkeys(request.interests)),
-        budget_max_cents=_yuan_to_cents(request.budget_max_yuan),
+        budget_max_cents=budget_cents,
         time_window=(
             TimeWindow(start=now, end=now + timedelta(days=request.days))
             if request.days is not None
@@ -55,7 +85,16 @@ def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
         limit=request.limit,
     )
 
-    result = search_events(settings.database_path, query)
+    result = search_events(
+        settings.database_path,
+        query,
+        profile,
+        seen_actions=context.seen_actions if context else None,
+        popularity=context.popularity if context else None,
+        diversify_results=profile is not None,
+        now=now,
+    )
+
     return SearchResponse(
         city=city.name,
         count=len(result.items),
@@ -131,6 +170,11 @@ def to_search_item(score: EventScore) -> SearchItem:
         score=round(score.total, 4),
         matched_tags=list(score.matched_tags),
         sources=_to_sources(score.event),
+        reasons=list(score.reasons),
+        # 分量只用于解释，同样做四舍五入。
+        components={
+            name: round(value, 4) for name, value in score.components.items()
+        },
     )
 
 
