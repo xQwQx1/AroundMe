@@ -37,7 +37,8 @@ def check_health(settings: Settings) -> HealthResponse:
         conn = connect(db_path)
         try:
             version_row = conn.execute(
-                "SELECT version FROM schema_version ORDER BY applied_at DESC LIMIT 1"
+                "SELECT version FROM schema_version "
+                "ORDER BY applied_at DESC, rowid DESC LIMIT 1"
             ).fetchone()
             count_row = conn.execute(
                 "SELECT COUNT(*) AS n FROM event"

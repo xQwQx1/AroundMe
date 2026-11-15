@@ -15,7 +15,8 @@
 - [x] P3 搜索 API 与界面
 - [x] P4 LLM 层（一句话解析、粘贴抽取、规则降级）
 - [x] P5 Agent 编排（工具集、自写 tool loop、执行轨迹）
-- [ ] P6 多源与韧性
+- [x] P6 多源与韧性（并发抓取、失败隔离、熔断、源健康）
+- [ ] P7 推荐与反馈
 - [ ] P7 推荐与反馈
 - [ ] P8 评估与打磨
 
@@ -27,19 +28,32 @@ python -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-### 建库并导入种子数据
+### 建库并导入数据
 
 ```powershell
 python -m app.cli init-db
-python -m app.cli seed
+python -m app.cli ingest
 ```
 
-种子数据是合成的，只用于开发和演示。`seed` 会导入两份 CSV：
+`ingest` 会并发抓取所有已注册的数据源：
 
-- `data/seed/guangzhou_events.csv`：主种子，30 条；
-- `data/seed/guangzhou_events_alt.csv`：补充来源，8 条，其中 3 条和主种子重复。
+| 来源 | 类型 | 条数 | 说明 |
+|---|---|---|---|
+| `seed-gz` | seed | 30 | 主种子 CSV |
+| `manual-gz` | manual | 8 | 补充来源，其中 3 条与主种子重复 |
+| `json-gz` | api | 4 | JSON Feed，演示第二种数据格式 |
 
 重复记录会被合并成一条活动，来源保留为多条证据，可信度随之提高。
+
+`python -m app.cli seed` 只导入前两份 CSV，保留它是为了测试和最小复现。
+
+### 查看数据源健康
+
+```powershell
+python -m app.cli sources
+```
+
+显示每个源的连续失败次数和上次成功时间。连续失败 3 次会进入熔断，5 分钟内不再重试。
 
 ### 重算可信度
 
@@ -74,7 +88,7 @@ uvicorn app.main:app --reload
 | `GET /health` | 服务与数据库状态 |
 | `POST /search` | 按位置、兴趣、预算搜索活动 |
 | `GET /events/{id}` | 活动详情，含全部来源与可信度理由 |
-| `GET /sources` | 数据源列表及各自贡献的活动数 |
+| `GET /sources` | 数据源列表、活动数与健康状态（连续失败、上次成功） |
 | `GET /tags` | 标签及使用次数，给页面做兴趣选项 |
 | `POST /parse` | 一句话 → 结构化搜索条件（LLM，失败退回规则） |
 | `POST /extract` | 粘贴活动文本 → 结构化活动（只预览，不入库） |

@@ -8,11 +8,13 @@ from zoneinfo import ZoneInfo
 
 from app.application.curation import refresh_trust
 from app.application.ingest import ingest_csv
+from app.application.multi_ingest import ingest_all
 from app.application.search import (
     DatabaseNotReadyError,
     SearchResult,
     search_events,
 )
+from app.application.source_health import load_health
 from app.config import CityProfile, get_settings
 from app.domain.errors import DomainValidationError
 from app.domain.geo import GeoPoint
@@ -57,6 +59,57 @@ def _seed(_args: argparse.Namespace) -> int:
             f"合并 {result.merged} 条，补全字段 {result.filled} 处，"
             f"冲突 {result.conflicts} 处"
         )
+    return 0
+
+
+def _ingest(_args: argparse.Namespace) -> int:
+    settings = get_settings()
+    migrate(settings.database_path)
+
+    report = ingest_all(settings)
+    for outcome in report.outcomes:
+        if outcome.status == "ok":
+            print(
+                f"{outcome.source_id:<10} ok      "
+                f"{outcome.fetched:>3} 条  新增 {outcome.accepted:>2}  "
+                f"合并 {outcome.merged:>2}  {outcome.duration_ms} ms"
+            )
+        else:
+            print(
+                f"{outcome.source_id:<10} {outcome.status:<7} {outcome.error}"
+            )
+
+    print(f"合计新增 {report.accepted} 条")
+    return 0 if report.failed == 0 else 1
+
+
+def _sources(_args: argparse.Namespace) -> int:
+    settings = get_settings()
+    health = load_health(settings.database_path)
+    if not health:
+        print("还没有数据源记录，先运行 python -m app.cli ingest")
+        return 0
+
+    zone = ZoneInfo(settings.city.timezone)
+    for state in sorted(health.values(), key=lambda item: item.source_id):
+        if state.is_open:
+            status = "熔断"
+        elif state.consecutive_failures:
+            status = "有失败"
+        else:
+            status = "正常"
+
+        last_ok = (
+            state.last_ok_at.astimezone(zone).strftime("%Y-%m-%d %H:%M")
+            if state.last_ok_at
+            else "从未成功"
+        )
+        print(
+            f"{state.source_id:<10} {status:<4} "
+            f"连续失败 {state.consecutive_failures}  上次成功 {last_ok}"
+        )
+        if state.is_open and state.last_error:
+            print(f"           最近错误：{state.last_error[:80]}")
     return 0
 
 
@@ -198,6 +251,14 @@ def main(argv: list[str] | None = None) -> int:
 
     seed_parser = subparsers.add_parser("seed", help="导入广州种子数据")
     seed_parser.set_defaults(handler=_seed)
+
+    ingest_parser = subparsers.add_parser(
+        "ingest", help="并发导入所有已启用的数据源"
+    )
+    ingest_parser.set_defaults(handler=_ingest)
+
+    sources_parser = subparsers.add_parser("sources", help="查看数据源健康状态")
+    sources_parser.set_defaults(handler=_sources)
 
     trust_parser = subparsers.add_parser("trust", help="重算全部活动的可信度")
     trust_parser.set_defaults(handler=_trust)

@@ -68,6 +68,35 @@ def test_trust_recomputes_scores(tmp_path, monkeypatch, capsys) -> None:
     assert "A 可信" in output
 
 
+def test_ingest_imports_all_registered_sources(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    db_path = tmp_path / "cli-ingest.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+
+    assert main(["ingest"]) == 0
+
+    with closing(connect(db_path)) as conn:
+        count = conn.execute("SELECT COUNT(*) AS n FROM event").fetchone()["n"]
+
+    # 主种子 30 + 补充来源新增 5 + JSON 来源新增 4。
+    assert count == 39
+    assert "合计新增" in capsys.readouterr().out
+
+
+def test_sources_command_reports_health(tmp_path, monkeypatch, capsys) -> None:
+    db_path = tmp_path / "cli-sources.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["ingest"]) == 0
+
+    assert main(["sources"]) == 0
+
+    output = capsys.readouterr().out
+    assert "seed-gz" in output
+    assert "json-gz" in output
+    assert "正常" in output
+
+
 def test_search_reports_missing_database(tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(tmp_path / "missing.db"))
 

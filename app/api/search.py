@@ -26,6 +26,7 @@ from app.api.schemas import (
 )
 from app.application.catalog import get_event, list_sources, list_tags
 from app.application.search import search_events
+from app.application.source_health import load_health
 from app.config import Settings
 from app.domain.geo import GeoPoint
 from app.domain.models import Event, TimeWindow, UserQuery
@@ -83,17 +84,32 @@ def load_event_detail(settings: Settings, event_id: str) -> EventDetail | None:
 
 def load_sources(settings: Settings) -> SourceListResponse:
     summaries = list_sources(settings.database_path)
-    items = [
-        SourceOut(
-            id=summary.id,
-            name=summary.name,
-            kind=summary.kind.value,
-            reliability_prior=summary.reliability_prior,
-            enabled=summary.enabled,
-            event_count=summary.event_count,
+    health = load_health(settings.database_path)
+
+    items = []
+    for summary in summaries:
+        state = health.get(summary.id)
+        failures = state.consecutive_failures if state else 0
+        if state is not None and state.is_open:
+            status = "open"
+        elif failures:
+            status = "degraded"
+        else:
+            status = "ok"
+
+        items.append(
+            SourceOut(
+                id=summary.id,
+                name=summary.name,
+                kind=summary.kind.value,
+                reliability_prior=summary.reliability_prior,
+                enabled=summary.enabled,
+                event_count=summary.event_count,
+                last_ok_at=state.last_ok_at if state else None,
+                consecutive_failures=failures,
+                status=status,
+            )
         )
-        for summary in summaries
-    ]
     return SourceListResponse(count=len(items), items=items)
 
 

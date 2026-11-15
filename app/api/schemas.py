@@ -137,6 +137,9 @@ class SourceOut(BaseModel):
     reliability_prior: float
     enabled: bool
     event_count: int
+    last_ok_at: datetime | None = None
+    consecutive_failures: int = 0
+    status: Literal["ok", "degraded", "open"] = "ok"
 
 
 class SourceListResponse(BaseModel):

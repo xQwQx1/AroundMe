@@ -40,7 +40,7 @@ def _index_names(conn: sqlite3.Connection) -> set[str]:
 
 def test_migrate_creates_all_tables(db_path) -> None:
     applied = migrate(db_path)
-    assert applied == ["001_init"]
+    assert applied == ["001_init", "002_ingestion_merged"]
 
     with closing(connect(db_path)) as conn:
         assert EXPECTED_TABLES <= _table_names(conn)
@@ -56,19 +56,22 @@ def test_migrate_creates_indexes(db_path) -> None:
 
 
 def test_migrate_is_idempotent(db_path) -> None:
-    assert migrate(db_path) == ["001_init"]
+    assert migrate(db_path) == ["001_init", "002_ingestion_merged"]
     assert migrate(db_path) == []
 
     with closing(connect(db_path)) as conn:
         rows = conn.execute("SELECT version FROM schema_version").fetchall()
-        assert [row["version"] for row in rows] == ["001_init"]
+        assert [row["version"] for row in rows] == [
+            "001_init",
+            "002_ingestion_merged",
+        ]
 
 
 def test_migrate_records_applied_at(db_path) -> None:
     migrate(db_path)
     with closing(connect(db_path)) as conn:
         row = conn.execute(
-            "SELECT version, applied_at FROM schema_version"
+            "SELECT version, applied_at FROM schema_version WHERE version = '001_init'"
         ).fetchone()
         assert row["version"] == "001_init"
         assert "T" in row["applied_at"]

@@ -16,6 +16,7 @@ from app.ui.api_client import (
     ApiError,
     extract_event,
     fetch_health,
+    fetch_sources,
     fetch_tags,
     parse_query,
     run_agent,
@@ -72,6 +73,7 @@ def main() -> None:
         st.info("用一句话描述，或在左侧选条件，然后点搜索。")
 
     _render_paste(settings, city.timezone)
+    _render_sources(settings)
 
 
 def _render_status(settings: Settings) -> None:
@@ -434,6 +436,32 @@ def _render_extracted(result: dict, timezone_name: str) -> None:
 
     for warning in result.get("warnings", []):
         st.warning(warning)
+
+
+def _render_sources(settings: Settings) -> None:
+    with st.expander("数据源健康"):
+        try:
+            payload = fetch_sources(settings.api_base_url)
+        except ApiError as exc:
+            st.warning(f"读取数据源失败：{exc}")
+            return
+
+        labels = {"ok": "正常", "degraded": "有失败", "open": "熔断"}
+        rows = [
+            {
+                "数据源": item["id"],
+                "名称": item["name"],
+                "类型": item["kind"],
+                "活动数": item["event_count"],
+                "状态": labels.get(item["status"], item["status"]),
+                "连续失败": item["consecutive_failures"],
+            }
+            for item in payload.get("items", [])
+        ]
+        if rows:
+            st.dataframe(rows, hide_index=True, width="stretch")
+        else:
+            st.caption("还没有数据源记录，先运行 python -m app.cli ingest")
 
 
 def _format_time(value: str, timezone_name: str) -> str:
