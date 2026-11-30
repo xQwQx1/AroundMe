@@ -20,6 +20,7 @@ from app.api.schemas import (
     ParseResponse,
 )
 from app.application.catalog import list_tags
+from app.application.social import clean_share_text
 from app.config import Settings
 from app.llm.extract import extract_event_from_text
 from app.llm.query import parse_query_text
@@ -54,7 +55,7 @@ def extract_text(settings: Settings, request: ExtractRequest) -> ExtractResponse
         )
 
     result = extract_event_from_text(
-        request.text,
+        clean_share_text(request.text),
         llm_config=config,
         default_timezone=settings.city.timezone,
     )

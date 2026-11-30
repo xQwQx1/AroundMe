@@ -11,7 +11,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Iterator
 from typing import Any
 from urllib.parse import quote
 
@@ -39,11 +40,13 @@ def search_events(
     *,
     lat: float | None = None,
     lng: float | None = None,
+    location_text: str | None = None,
     radius_km: float = 5.0,
     interests: Iterable[str] = (),
     budget_max_yuan: float | None = None,
     days: int | None = None,
     limit: int = 10,
+    sort: str = "distance",
     profile_id: str | None = None,
     timeout: float = 8.0,
     client: httpx.Client | None = None,
@@ -52,8 +55,11 @@ def search_events(
         "radius_km": radius_km,
         "interests": list(interests),
         "limit": limit,
+        "sort": sort,
     }
-    if lat is not None and lng is not None:
+    if location_text:
+        body["location_text"] = location_text
+    elif lat is not None and lng is not None:
         body["lat"] = lat
         body["lng"] = lng
     if budget_max_yuan is not None:
@@ -67,6 +73,24 @@ def search_events(
         "POST",
         _url(base_url, "/search"),
         payload=body,
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def geocode(
+    base_url: str,
+    text: str,
+    *,
+    timeout: float = 8.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """地点文本 → 坐标。没有配置地图 key 时 API 返回 503。"""
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/geocode"),
+        payload={"text": text},
         timeout=timeout,
         client=client,
     )
@@ -101,6 +125,87 @@ def fetch_sources(
     return _expect_object(payload)
 
 
+def search_venues(
+    base_url: str,
+    *,
+    lat: float | None = None,
+    lng: float | None = None,
+    location_text: str | None = None,
+    radius_km: float = 5.0,
+    categories: Iterable[str] = (),
+    limit: int = 20,
+    timeout: float = 20.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """找附近场地。没有配地图 key 时，location_text 会解析失败（503）。"""
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/venues/search"),
+        payload=_venue_body(
+            lat=lat,
+            lng=lng,
+            location_text=location_text,
+            radius_km=radius_km,
+            categories=categories,
+            limit=limit,
+        ),
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def refresh_venues(
+    base_url: str,
+    *,
+    lat: float | None = None,
+    lng: float | None = None,
+    location_text: str | None = None,
+    radius_km: float = 5.0,
+    categories: Iterable[str] = (),
+    limit: int = 20,
+    timeout: float = 60.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """在线抓一批场地入库，可能比较慢，超时给得宽一些。"""
+    payload = _request_json(
+        "POST",
+        _url(base_url, "/venues/refresh"),
+        payload=_venue_body(
+            lat=lat,
+            lng=lng,
+            location_text=location_text,
+            radius_km=radius_km,
+            categories=categories,
+            limit=limit,
+        ),
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def _venue_body(
+    *,
+    lat: float | None,
+    lng: float | None,
+    location_text: str | None,
+    radius_km: float,
+    categories: Iterable[str],
+    limit: int,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "radius_km": radius_km,
+        "categories": list(categories),
+        "limit": limit,
+    }
+    if location_text:
+        body["location_text"] = location_text
+    elif lat is not None and lng is not None:
+        body["lat"] = lat
+        body["lng"] = lng
+    return body
+
 def fetch_tags(
     base_url: str,
     *,
@@ -109,24 +214,6 @@ def fetch_tags(
 ) -> dict[str, Any]:
     payload = _request_json(
         "GET", _url(base_url, "/tags"), timeout=timeout, client=client
-    )
-    return _expect_object(payload)
-
-
-def parse_query(
-    base_url: str,
-    text: str,
-    *,
-    timeout: float = 30.0,
-    client: httpx.Client | None = None,
-) -> dict[str, Any]:
-    """把一句话解析成搜索条件。LLM 慢，所以超时给得比普通接口长。"""
-    payload = _request_json(
-        "POST",
-        _url(base_url, "/parse"),
-        payload={"text": text},
-        timeout=timeout,
-        client=client,
     )
     return _expect_object(payload)
 
@@ -149,18 +236,108 @@ def extract_event(
     return _expect_object(payload)
 
 
-def run_agent(
+def save_event(
     base_url: str,
-    question: str,
+    event: dict[str, Any],
     *,
-    timeout: float = 90.0,
+    timeout: float = 10.0,
     client: httpx.Client | None = None,
 ) -> dict[str, Any]:
-    """Agent 模式：可能走多轮工具调用，超时给得更宽。"""
+    """把手动确认后的活动写进库。"""
     payload = _request_json(
         "POST",
-        _url(base_url, "/agent"),
-        payload={"question": question},
+        _url(base_url, "/events"),
+        payload=event,
+        timeout=timeout,
+        client=client,
+    )
+    return _expect_object(payload)
+
+
+def stream_chat(
+    base_url: str,
+    message: str,
+    *,
+    session_id: str | None = None,
+    allow_web: bool = False,
+    lat: float | None = None,
+    lng: float | None = None,
+    location_label: str | None = None,
+    location_text: str | None = None,
+    profile_id: str | None = None,
+    timeout: float = 180.0,
+) -> Iterator[dict[str, Any]]:
+    """流式对话：逐条产出事件（start/plan/tool/replan/delta/done/error）。
+
+    直接用 httpx 读 SSE，不依赖浏览器的 EventSource：
+    Streamlit 跑在服务端，读流比在页面里拼 JS 简单也更稳。
+    """
+    body: dict[str, Any] = {
+        "message": message,
+        "session_id": session_id,
+        "allow_web": allow_web,
+    }
+    if lat is not None and lng is not None:
+        body["lat"] = lat
+        body["lng"] = lng
+    if location_label:
+        body["location_label"] = location_label
+    if location_text:
+        body["location_text"] = location_text
+    if profile_id:
+        body["profile_id"] = profile_id
+
+    url = _url(base_url, "/chat/stream")
+    try:
+        with httpx.Client(timeout=timeout) as client:
+            with client.stream(
+                "POST",
+                url,
+                json=body,
+                headers={"Accept": "text/event-stream"},
+            ) as response:
+                if response.status_code >= 400:
+                    raise ApiError(
+                        f"API 返回 {response.status_code}：{_error_detail(response)}"
+                    )
+                yield from _iter_sse(response)
+    except httpx.HTTPError as exc:
+        raise ApiError(f"无法访问 {url}：{exc}") from exc
+
+
+def _iter_sse(response: httpx.Response) -> Iterator[dict[str, Any]]:
+    event = "message"
+    for raw in response.iter_lines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("event:"):
+            event = line[len("event:") :].strip() or "message"
+            continue
+        if not line.startswith("data:"):
+            continue
+        data = line[len("data:") :].strip()
+        try:
+            payload = json.loads(data)
+        except ValueError:
+            continue
+        if isinstance(payload, dict):
+            yield {"event": event, **payload}
+        else:
+            yield {"event": event, "value": payload}
+
+
+def fetch_chat_history(
+    base_url: str,
+    session_id: str,
+    *,
+    timeout: float = 5.0,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    """取回会话文本历史（刷新页面后恢复对话用）。"""
+    payload = _request_json(
+        "GET",
+        _url(base_url, f"/chat/{quote(session_id, safe='')}"),
         timeout=timeout,
         client=client,
     )

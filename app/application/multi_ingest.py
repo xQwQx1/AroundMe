@@ -23,7 +23,7 @@ from app.infra.db.repositories.ingestion_repo import IngestionRunRepository
 from app.sources.registry import SourceDefinition, default_sources
 from app.sources.seed import SeedRecord
 
-FETCH_TIMEOUT_SECONDS = 10.0
+FETCH_TIMEOUT_SECONDS = 45.0
 MAX_WORKERS = 4
 
 
@@ -60,7 +60,15 @@ def ingest_all(
     moment = now or datetime.now(timezone.utc)
     definitions = [
         item
-        for item in (sources if sources is not None else default_sources())
+        for item in (
+            sources
+            if sources is not None
+            else default_sources(
+                include_live=settings.enable_live_sources,
+                library_max_pages=settings.library_max_pages,
+                include_demo=settings.enable_demo_sources,
+            )
+        )
         if item.enabled
     ]
 

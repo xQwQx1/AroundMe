@@ -96,12 +96,53 @@ class EventRepository:
         ).fetchall()
         return self._assemble(rows)
 
+    def mark_expired(self, before_iso: str) -> int:
+        """把已经结束的活动标记为 expired，返回受影响行数。
+
+        没有 end_at 的活动按 start_at 判断：开场时间都过了，默认已结束。
+        """
+        cursor = self.conn.execute(
+            """UPDATE event
+               SET status = 'expired'
+               WHERE status = 'active'
+                 AND (
+                     (end_at IS NOT NULL AND end_at < ?)
+                     OR (end_at IS NULL AND start_at < ?)
+                 )""",
+            (before_iso, before_iso),
+        )
+        return cursor.rowcount
+
+    def count_active(self) -> int:
+        row = self.conn.execute(
+            "SELECT COUNT(*) AS n FROM event WHERE status = 'active'"
+        ).fetchone()
+        return int(row["n"])
+
     def get_event(self, event_id: str) -> Event | None:
         """按 id 读一条活动，找不到返回 None。"""
         row = self.get(event_id)
         if row is None:
             return None
         return self._assemble([row])[0]
+
+    def find_event_id_by_external(
+        self, source_id: str, external_id: str
+    ) -> str | None:
+        """按来源外部 id 找活动 id。
+
+        合并后的活动 id 可能与新记录不同，所以不能直接用生成的 id，
+        必须回查证据链（raw_record → event_source）。
+        """
+        row = self.conn.execute(
+            """SELECT es.event_id
+               FROM event_source AS es
+               JOIN raw_record AS rr ON rr.id = es.raw_record_id
+               WHERE rr.source_id = ? AND rr.external_id = ?
+               LIMIT 1""",
+            (source_id, external_id),
+        ).fetchone()
+        return row["event_id"] if row is not None else None
 
     def list_sources(self) -> list[SourceSummary]:
         """列出所有数据源，并统计每个来源贡献了多少条活动。"""
@@ -152,6 +193,44 @@ class EventRepository:
             )
             for row in rows
         }
+
+    def update_geo(
+        self,
+        event_id: str,
+        *,
+        geo: GeoPoint,
+        address: str | None = None,
+        district: str | None = None,
+    ) -> None:
+        """只补坐标（以及顺手补空的地址/区县），不动其它字段。
+
+        用 COALESCE 是为了“补空不覆盖”：抓取时已经有地址的，保持原样。
+        """
+        self.conn.execute(
+            """UPDATE event
+               SET lat = ?, lng = ?, coord_system = 'WGS84',
+                   address = COALESCE(address, ?),
+                   district = COALESCE(district, ?)
+               WHERE id = ?""",
+            (geo.lat, geo.lng, address, district, event_id),
+        )
+
+    def list_missing_geo(
+        self, city: str, *, limit: int = 60
+    ) -> list[sqlite3.Row]:
+        """列出有场馆名/地址但没坐标的有效活动，供补坐标任务使用。"""
+        return self.conn.execute(
+            """SELECT id, title, address, venue_name, district
+               FROM event
+               WHERE city = ?
+                 AND status = 'active'
+                 AND lat IS NULL
+                 AND lng IS NULL
+                 AND (address IS NOT NULL OR venue_name IS NOT NULL)
+               ORDER BY start_at, id
+               LIMIT ?""",
+            (city, limit),
+        ).fetchall()
 
     def update_event(self, event: Event) -> None:
         """用领域对象整体覆盖一条活动的可写字段（不含 id 和创建时间）。"""

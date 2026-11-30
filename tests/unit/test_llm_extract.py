@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 import httpx
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from app.llm.client import ChatConfig
 from app.llm.errors import LlmError
 from app.llm.extract import extract_event_from_text
+from app.llm.prompts import build_event_messages
 
 CONFIG = ChatConfig(base_url="http://llm.test/v1", model="test-model", api_key="k")
 
@@ -109,3 +111,20 @@ def test_missing_city_produces_warning() -> None:
 
     assert any("城市" in warning for warning in result.warnings)
     assert any("地点" in warning for warning in result.warnings)
+
+
+def test_prompt_includes_current_time() -> None:
+    moment = datetime(2026, 11, 17, 12, 30, tzinfo=timezone.utc)
+    messages = build_event_messages(
+        "本周六有演出", now=moment, timezone_name="Asia/Shanghai"
+    )
+
+    system = messages[0]["content"]
+    assert "当前时间：2026-11-17 20:30" in system
+    assert "不要写过去的年份" in system
+
+
+def test_past_start_time_produces_warning() -> None:
+    result = _extract(BASE_EVENT, now=datetime(2027, 1, 1, tzinfo=timezone.utc))
+
+    assert any("过去" in warning for warning in result.warnings)

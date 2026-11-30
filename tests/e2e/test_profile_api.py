@@ -80,6 +80,7 @@ def test_search_with_profile_returns_reasons_and_components(
             "budget_max_yuan": 1000,
             "interests": ["爵士"],
             "limit": 5,
+            "sort": "relevance",
         },
     ).json()
 

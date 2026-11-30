@@ -13,9 +13,15 @@ venv/
 htmlcov/
 .tmp/
 
+# 评估产物（每次跑都会生成，不入库；需要留档就手动拷贝）
+eval/reports/
+
 # 本地配置与密钥
 .env
 .streamlit/secrets.toml
+
+# 运行日志（会按大小轮转，不入库）
+logs/
 
 # 本地数据
 data/*.db

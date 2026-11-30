@@ -8,11 +8,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import asin, cos, radians, sin, sqrt
+from math import asin, cos, pi, radians, sin, sqrt
 
 from app.domain.errors import DomainValidationError
 
 EARTH_RADIUS_KM = 6371.0088
+
+# GCJ-02 偏移算法用的椭球参数（克拉索夫斯基椭球）。
+_GCJ_A = 6378245.0
+_GCJ_EE = 0.00669342162296594323
+# 粗略的国境范围：范围外不做偏移，避免把海外坐标算歪。
+_CHINA_LNG = (73.66, 135.05)
+_CHINA_LAT = (3.86, 53.55)
 
 
 @dataclass(frozen=True)
@@ -48,3 +55,82 @@ def within_radius(center: GeoPoint, point: GeoPoint, radius_km: float) -> bool:
     if radius_km <= 0:
         raise DomainValidationError("radius_km", "半径必须大于 0")
     return haversine_km(center, point) <= radius_km
+
+
+def wgs84_to_gcj02(point: GeoPoint) -> GeoPoint:
+    """WGS-84 → GCJ-02（国内地图服务使用的火星坐标）。
+
+    国境范围外原样返回：偏移算法只在中国境内有意义。
+    """
+    if _outside_china(point):
+        return point
+
+    dlat = _transform_lat(point.lng - 105.0, point.lat - 35.0)
+    dlng = _transform_lng(point.lng - 105.0, point.lat - 35.0)
+
+    rad_lat = radians(point.lat)
+    magic = 1 - _GCJ_EE * sin(rad_lat) ** 2
+    sqrt_magic = sqrt(magic)
+
+    dlat = (dlat * 180.0) / ((_GCJ_A * (1 - _GCJ_EE)) / (magic * sqrt_magic) * pi)
+    dlng = (dlng * 180.0) / (_GCJ_A / sqrt_magic * cos(rad_lat) * pi)
+
+    return GeoPoint(point.lat + dlat, point.lng + dlng)
+
+
+def gcj02_to_wgs84(point: GeoPoint) -> GeoPoint:
+    """GCJ-02 → WGS-84。
+
+    正向公式没有解析反函数，这里用不动点迭代反解，
+    迭代 10 次后误差在 1e-7 度量级（约 1 厘米），远超业务需要。
+    """
+    if _outside_china(point):
+        return point
+
+    guess = GeoPoint(point.lat, point.lng)
+    for _ in range(10):
+        projected = wgs84_to_gcj02(guess)
+        dlat = projected.lat - point.lat
+        dlng = projected.lng - point.lng
+        if abs(dlat) < 1e-9 and abs(dlng) < 1e-9:
+            break
+        guess = GeoPoint(guess.lat - dlat, guess.lng - dlng)
+
+    return guess
+
+
+def _outside_china(point: GeoPoint) -> bool:
+    return not (
+        _CHINA_LNG[0] < point.lng < _CHINA_LNG[1]
+        and _CHINA_LAT[0] < point.lat < _CHINA_LAT[1]
+    )
+
+
+def _transform_lat(x: float, y: float) -> float:
+    ret = (
+        -100.0
+        + 2.0 * x
+        + 3.0 * y
+        + 0.2 * y * y
+        + 0.1 * x * y
+        + 0.2 * sqrt(abs(x))
+    )
+    ret += (20.0 * sin(6.0 * x * pi) + 20.0 * sin(2.0 * x * pi)) * 2.0 / 3.0
+    ret += (20.0 * sin(y * pi) + 40.0 * sin(y / 3.0 * pi)) * 2.0 / 3.0
+    ret += (160.0 * sin(y / 12.0 * pi) + 320.0 * sin(y * pi / 30.0)) * 2.0 / 3.0
+    return ret
+
+
+def _transform_lng(x: float, y: float) -> float:
+    ret = (
+        300.0
+        + x
+        + 2.0 * y
+        + 0.1 * x * x
+        + 0.1 * x * y
+        + 0.1 * sqrt(abs(x))
+    )
+    ret += (20.0 * sin(6.0 * x * pi) + 20.0 * sin(2.0 * x * pi)) * 2.0 / 3.0
+    ret += (20.0 * sin(x * pi) + 40.0 * sin(x / 3.0 * pi)) * 2.0 / 3.0
+    ret += (150.0 * sin(x / 12.0 * pi) + 300.0 * sin(x / 30.0 * pi)) * 2.0 / 3.0
+    return ret

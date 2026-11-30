@@ -35,7 +35,7 @@ def test_health_endpoint_reports_seed_data(tmp_path, monkeypatch) -> None:
     assert data["status"] == "ok"
     assert data["city"] == "广州"
     assert data["event_count"] == 30
-    assert data["schema_version"] == "002_ingestion_merged"
+    assert data["schema_version"] == "006_memory"
 
 
 def test_health_endpoint_reports_missing_database(tmp_path, monkeypatch) -> None:

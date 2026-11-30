@@ -52,13 +52,21 @@ def test_search_returns_ranked_events(client: TestClient) -> None:
     assert data["count"] == 5
     assert len(data["items"]) == 5
 
-    scores = [item["score"] for item in data["items"]]
-    assert scores == sorted(scores, reverse=True)
+    # 默认“距离优先”：0.5 公里一档，档内按兴趣，档与档之间必须是从近到远。
+    buckets = [int(item["distance_km"] / 0.5) for item in data["items"]]
+    assert buckets == sorted(buckets)
 
     first = data["items"][0]
     assert first["id"]
     assert first["distance_km"] >= 0
     assert first["trust"]["level"] in {"A", "B", "C", "D"}
+
+    # 切回综合推荐时，分数必须从高到低。
+    ranked = client.post(
+        "/search", json={"radius_km": 20, "limit": 5, "sort": "relevance"}
+    ).json()
+    scores = [item["score"] for item in ranked["items"]]
+    assert scores == sorted(scores, reverse=True)
 
 
 def test_search_reports_funnel_stats(client: TestClient) -> None:
@@ -85,7 +93,13 @@ def test_search_filters_by_budget(client: TestClient) -> None:
 
 def test_search_prefers_matching_interest(client: TestClient) -> None:
     data = client.post(
-        "/search", json={"radius_km": 30, "interests": ["爵士"], "limit": 3}
+        "/search",
+        json={
+            "radius_km": 30,
+            "interests": ["爵士"],
+            "limit": 3,
+            "sort": "relevance",
+        },
     ).json()
 
     assert data["items"][0]["matched_tags"] == ["爵士"]

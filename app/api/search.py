@@ -25,6 +25,7 @@ from app.api.schemas import (
     TrustOut,
 )
 from app.application.catalog import get_event, list_sources, list_tags
+from app.application.geocoding import Geocoder, geocode_text
 from app.application.profile_service import load_profile_context
 from app.application.search import search_events
 from app.application.source_health import load_health
@@ -32,6 +33,7 @@ from app.config import Settings
 from app.domain.geo import GeoPoint
 from app.domain.models import Event, TimeWindow, UserQuery
 from app.domain.ranking import EventScore
+from app.infra.geocoding import geocoder_from_settings
 
 
 BUDGET_BY_LEVEL = {
@@ -42,7 +44,12 @@ BUDGET_BY_LEVEL = {
 }
 
 
-def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
+def run_search(
+    settings: Settings,
+    request: SearchRequest,
+    *,
+    geocoder: Geocoder | None = None,
+) -> SearchResponse:
     city = settings.city
     now = datetime.now(timezone.utc)
 
@@ -53,7 +60,22 @@ def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
         )
 
     profile = context.profile if context else None
-    if request.lat is not None and request.lng is not None:
+    location_label: str | None = None
+
+    if request.location_text:
+        provider = (
+            geocoder if geocoder is not None else geocoder_from_settings(settings)
+        )
+        located = geocode_text(
+            settings.database_path,
+            city,
+            request.location_text,
+            geocoder=provider,
+            now=now,
+        )
+        center = located.point
+        location_label = located.formatted_address or located.query
+    elif request.lat is not None and request.lng is not None:
         center = GeoPoint(request.lat, request.lng)
     elif profile is not None and profile.home is not None:
         center = profile.home
@@ -92,6 +114,7 @@ def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
         seen_actions=context.seen_actions if context else None,
         popularity=context.popularity if context else None,
         diversify_results=profile is not None,
+        sort_mode=request.sort,
         now=now,
     )
 
@@ -100,6 +123,10 @@ def run_search(settings: Settings, request: SearchRequest) -> SearchResponse:
         count=len(result.items),
         items=[to_search_item(score) for score in result.items],
         stats=SearchStats(**asdict(result.stats)),
+        location_label=location_label,
+        center_lat=center.lat,
+        center_lng=center.lng,
+        sort=request.sort,
     )
 
 

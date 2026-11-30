@@ -170,6 +170,34 @@ def rank_scores(scores: Iterable[EventScore]) -> tuple[EventScore, ...]:
     )
 
 
+def sort_by_distance(
+    scores: Iterable[EventScore], *, bucket_km: float = 0.5
+) -> tuple[EventScore, ...]:
+    """距离优先排序：近的在前，距离相近时兴趣命中多的在前。
+
+    为什么要分桶而不是严格按米排：
+    800 米和 810 米对用户没有区别，硬按距离排会让“更符合兴趣”的活动被挤下去。
+    0.5 公里一档，档内先比命中兴趣数、再比兴趣分，最后才比精确距离。
+    """
+    if bucket_km <= 0:
+        raise DomainValidationError("bucket_km", "必须大于 0")
+
+    return tuple(
+        sorted(
+            scores,
+            key=lambda item: (
+                int(item.distance_km / bucket_km),
+                -len(item.matched_tags),
+                -item.interest_score,
+                item.distance_km,
+                -item.total,
+                item.event.start_at,
+                item.event.id or "",
+            ),
+        )
+    )
+
+
 def _time_score(event: Event, window: TimeWindow) -> float:
     start = event.start_at
     end = event.end_at if event.end_at is not None else start

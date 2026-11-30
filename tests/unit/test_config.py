@@ -95,3 +95,59 @@ def test_api_base_url_can_be_overridden(monkeypatch: pytest.MonkeyPatch) -> None
 
 def test_registry_contains_guangzhou() -> None:
     assert CITY_PROFILES["GZ"] is GUANGZHOU
+
+
+def test_agent_budget_defaults() -> None:
+    settings = load_settings()
+    assert settings.agent_max_steps == 6
+    assert settings.agent_max_seconds == 20.0
+    assert settings.agent_max_tokens == 20_000
+
+
+def test_agent_budget_can_be_overridden(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AROUNDME_AGENT_MAX_STEPS", "3")
+    monkeypatch.setenv("AROUNDME_AGENT_MAX_SECONDS", "120")
+    monkeypatch.setenv("AROUNDME_AGENT_MAX_TOKENS", "8000")
+
+    settings = load_settings()
+    assert settings.agent_max_steps == 3
+    assert settings.agent_max_seconds == 120.0
+    assert settings.agent_max_tokens == 8_000
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("AROUNDME_AGENT_MAX_STEPS", "0"),
+        ("AROUNDME_AGENT_MAX_STEPS", "99"),
+        ("AROUNDME_AGENT_MAX_SECONDS", "0"),
+        ("AROUNDME_AGENT_MAX_TOKENS", "10"),
+        ("AROUNDME_GEOCODE_TIMEOUT_SECONDS", "0"),
+    ],
+)
+def test_invalid_limits_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError):
+        load_settings()
+
+
+def test_blank_tencent_key_becomes_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AROUNDME_TENCENT_MAP_KEY", "   ")
+    assert load_settings().tencent_map_key is None
+
+
+def test_tencent_key_and_zhipu_endpoint_can_be_configured(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AROUNDME_TENCENT_MAP_KEY", "abc-key")
+    monkeypatch.setenv(
+        "AROUNDME_LLM_BASE_URL", "https://open.bigmodel.cn/api/paas/v4"
+    )
+    monkeypatch.setenv("AROUNDME_LLM_MODEL", "glm-4.7-flash")
+
+    settings = load_settings()
+    assert settings.tencent_map_key == "abc-key"
+    assert settings.llm_base_url == "https://open.bigmodel.cn/api/paas/v4"
+    assert settings.llm_model == "glm-4.7-flash"

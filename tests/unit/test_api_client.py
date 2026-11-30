@@ -62,6 +62,7 @@ def test_search_events_posts_query_body() -> None:
         "radius_km": 8,
         "interests": ["爵士"],
         "limit": 3,
+        "sort": "distance",
         "budget_max_yuan": 100,
         "days": 7,
     }

@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v1.0 |
-| 日期 | 2026-11-08 |
-| 状态 | 架构已确认，待进入 P0 |
+| 版本 | v1.1 |
+| 日期 | 2026-11-16 |
+| 状态 | P0–P8 已完成；P9 本地可用（地点解析、坐标转换、缓存、数据保鲜）已实现 |
 | 目标城市 | 广州（首个城市，配置化，不硬编码） |
 | 技术栈 | Python 3.11+、FastAPI、SQLite、Streamlit、DeepSeek |
 
@@ -157,24 +157,23 @@
 
 | 模块 | 职责 | 关键约束 |
 |---|---|---|
-| `api/` | 路由、请求/响应 Schema、异常映射、依赖注入 | 薄，不含业务逻辑 |
-| `agent/` | 工具注册、tool loop、步数/成本预算、trace、降级 | 工具是应用服务的薄包装 |
-| `application/search.py` | 编排召回→归一→去重→可信→排序→解释 | 唯一知道完整流程的地方 |
-| `application/ingest.py` | 拉取、入库、重放、增量更新 | 支持“只重算不重抓” |
-| `application/feedback.py` | 记录反馈、更新画像权重 | 幂等，可重放 |
-| `domain/query.py` | `UserQuery`、校验、默认值、归一 | 纯函数，重点测试对象 |
-| `domain/event.py` | `Event`、`EventSource`、状态与不变量 | 纯函数 |
-| `domain/trust.py` | 可信度信号与策略 | 纯函数，可校准 |
-| `domain/ranking.py` | 过滤、打分、多样性 | 纯函数，权重可配 |
-| `sources/` | Adapter 协议、注册表、限流、超时、健康检查 | 每个源一个文件，配置驱动 |
-| `normalize/` | 字段映射、LLM 抽取、日期/价格/地址清洗、分类映射 | 规则优先，LLM 兜底 |
-| `dedup/` | 分块、相似度特征、合并策略、簇管理 | 宁可漏合并，不可错合并 |
-| `trust/` | 信号计算、打分、等级、LLM 复核 | 可解释，输出理由 |
-| `ranking/` | 硬过滤、加权打分、多样性、理由素材 | 权重配置化 |
-| `profile/` | 兴趣权重、冷启动、反馈更新 | 简单 EMA，不做黑盒模型 |
-| `infra/llm.py` | 统一 LLM 网关：超时、重试、JSON 校验、成本记录、Fake | 所有 LLM 调用的唯一入口 |
-| `infra/db/` | 连接、迁移、Repository | SQL 只出现在这里 |
-| `eval/` | 金标准集、离线指标、回归脚本 | 与 `tests/` 分开 |
+| `api/` | 路由、请求/响应 Schema、异常映射、SSE | 薄，不含业务逻辑 |
+| `agent/runner.py` | tool loop、预算、trace、critic 重规划、系统提示注入 | 工具是应用服务的薄包装 |
+| `agent/critic.py` | 证据是否够用的确定性检查 + 模型修订意见 | 评审失败不阻断回答 |
+| `agent/stream.py` | 同步 runner → 事件流（线程 + 队列） | 不复制业务逻辑 |
+| `application/search.py` | 过滤、打分、排序、解释 | 唯一知道完整检索流程的地方 |
+| `application/memory.py` | 长期记忆抽取、滚动摘要、注入文案 | 失败不影响回答 |
+| `application/ingest.py` / `multi_ingest.py` | 拉取、入库、并发、熔断 | 单源失败不影响整体 |
+| `application/venue_service.py` | 附近去处：缓存优先、缺失时在线补 | 受地图额度限制 |
+| `domain/` | `Event`、`Venue`、`UserQuery`、排序、可信度、去重 | 纯函数，重点测试对象 |
+| `sources/` | 每个数据源一个适配器 | 配置驱动，可单独测试 |
+| `llm/client.py` | OpenAI 兼容网关：普通调用 + SSE 流式 | 唯一对外的 LLM 出口 |
+| `llm/query.py` / `extract.py` / `research.py` | 解析、抽取、评判 | 规则优先，LLM 兜底 |
+| `llm/memory.py` / `llm/summary.py` | 偏好抽取、对话摘要 | 有强信号才调用 |
+| `infra/` | 腾讯地图、Tavily、路由、SQLite、迁移 | 外部 IO 只在 infra |
+| `logging.py` | 日志格式、request_id、轮转 | 密钥不进日志 |
+| `ui/` | Streamlit 页面：地图、对话、条件搜索 | 只调 API，不读库 |
+| `eval/` | 检索评估 + Agent 任务评估 | 与 `tests/` 分开 |
 
 ---
 
@@ -184,31 +183,32 @@
 
 ```
 POST /search
-  → SearchService.search(UserQuery)
-      1. QueryParser.parse()          规则为主，LLM 可选
-      2. SourceRegistry.recall()      多源、单源超时、允许部分失败
-      3. Normalizer.normalize()       每条 RawRecord → EventCandidate
-      4. DedupService.merge()         分块 + 相似度 + 合并
-      5. TrustService.assess()        多信号打分
-      6. RankingService.rank()        过滤 + 排序 + 多样性
-      7. Explainer.explain()          模板生成，LLM 可选润色
-      8. SessionRepo.save()           查询快照、来源状态、耗时
-  → SearchResponse(events, source_status, trace_id)
+  → run_search()
+      1. 解析地点（location_text → 地理编码）或直接用经纬度
+      2. search_events()：SQL 过滤（状态/时间/距离/预算）+ 打分排序
+      3. 解释：matched_tags / reasons / trust
+  → SearchResponse(items, stats, center)
 ```
 
 ### 6.2 Agent 模式
 
 ```
-POST /agent/search
-  → AgentOrchestrator.run(user_text)
-      → LLM 决定调用哪个工具
-      → search_events(query)   ──► SearchService.search()
-      → get_event_detail(id)   ──► EventService.get()
-      → resolve_location(text) ──► GeoService.geocode()
-      → list_sources()         ──► SourceRegistry.health()
-      → 汇总结果 / 继续补搜 / 停止
-  → AgentResponse(events, steps, trace_id)
+POST /chat 或 /chat/stream
+  → _prepare()：最近 8 条历史 + 会话摘要 + 长期记忆 + 界面定位
+  → run_agent()
+      → make_plan()                 2-4 步计划（闲聊跳过）
+      → 工具循环（≤6 步 / 20 秒 / 2 万 token）
+          resolve_location / search_events / find_venues / plan_route
+          web_search / get_event_detail / list_tags / list_sources / save_shortlist
+      → detect_shortfalls()         0 条 / 工具全失败 → 证据不足
+      → plan_revision()             模型写“下一轮怎么查”，最多重规划 N 次
+      → 预算跨轮共享，评审失败就停
+  → 落库：chat_message + agent_run；再更新 memory / summary
+  → ChatResponse(items, places, plan, replans, trace, steps, tokens)
 ```
+
+流式路径只是把同一个 `run_agent` 放到工作线程，事件通过队列转成 SSE；
+`plan / tool / replan / delta / done / error` 六种事件。
 
 ### 6.3 硬规则
 
@@ -222,6 +222,7 @@ POST /agent/search
 | 故障 | 行为 |
 |---|---|
 | 某个数据源超时 | 返回其余来源，`source_status` 标记失败 |
+| 地理编码失败（没 key / 无结果 / 上游错） | 返回 503 / 404 / 502 并说明原因；页面退回经纬度输入 |
 | LLM 解析失败 | 规则解析，或要求用表单 |
 | LLM 抽取失败 | 该条进低置信队列，不影响其他记录 |
 | Agent 超步数/超时 | 返回已有结果 + 直接走确定性管道 |
@@ -253,6 +254,12 @@ POST /agent/search
 | `feedback` | 反馈事件 | `id, profile_id, event_id, action, created_at` |
 | `ingestion_run` | 摄入批次 | `id, source_id, started_at, finished_at, fetched, accepted, rejected, error` |
 | `tool_call` | Agent/LLM 可观测性 | `id, session_id, step, tool_name, args_json, result_summary, latency_ms, tokens, status` |
+| `agent_run` | 每轮对话轨迹（评估/回放） | `id, session_id, question, answer, mode, steps, tokens, tool_calls, replans, stopped_reason, latency_ms` |
+| `chat_message` | 对话文本 | `id, session_id, role, content, created_at` |
+| `chat_summary` | 长对话滚动摘要 | `session_id, summary, covered_count, updated_at` |
+| `user_memory` | 长期偏好 | `id, profile_id, kind, value, confidence, hits, source` |
+| `venue` | 附近去处（公园/美食等） | `id, name, category, address, district, lat, lng, source_id` |
+| `geocode_cache` | 地点文本 → 坐标缓存 | `query_text, city, lat, lng, formatted_address, district, provider, created_at` |
 | `schema_version` | 迁移版本 | `version, applied_at` |
 
 ### 7.3 event 关键字段
@@ -465,9 +472,10 @@ score = 0.30 × 兴趣匹配
 
 | 工具 | 作用 |
 |---|---|
+| `resolve_location(text)` | 地点文本 → 坐标（腾讯地理编码，带缓存）；成功后成为本次搜索圆心 |
 | `search_events(query)` | 召回 + 归一 + 去重 + 可信 + 排序，返回 Top N 摘要 |
 | `get_event_detail(event_id)` | 单个活动详情与来源证据 |
-| `resolve_location(text)` | 文本地址 → 坐标 |
+| `list_tags()` | 当前库里的兴趣标签，供模型把用户的话映射成标签 |
 | `list_sources()` | 数据源状态，决定是否换源 |
 | `save_shortlist(event_ids)` | 保存候选，供多轮对比 |
 
@@ -484,7 +492,7 @@ score = 0.30 × 兴趣匹配
 
 ### 12.4 实现方式
 
-自写 tool loop，约 150–250 行，不使用 LangChain。理由是工具只有 5 个、模型是 OpenAI 兼容接口，自写更透明、更易调试，也符合学习目标。等需要多 Agent 协作或复杂记忆时再评估 LangGraph。
+自写 tool loop，约 150–250 行，不使用 LangChain。理由是工具只有 6 个、模型是 OpenAI 兼容接口，自写更透明、更易调试，也符合学习目标。等需要多 Agent 协作或复杂记忆时再评估 LangGraph。
 
 ### 12.5 降级
 
@@ -522,6 +530,7 @@ Agent 是可选模式：`/search` 永远保留确定性管道；Agent 失败、�
 | P6 多源与韧性 | 真实数据 | 第 2/3 个源、并发、熔断、缓存、源健康页 | 单源故障不影响整体 |
 | P7 推荐与反馈 | 个性化 | 排序、多样性、理由、画像 EMA、反馈接口 | nDCG 优于 baseline；多样性达标 |
 | P8 评估与打磨 | 收尾 | 全量评估、文档、演示脚本、性能优化 | 回归全绿；README 可复现 |
+| P9 本地可用 | 真实输入 | 腾讯地理编码、GCJ-02 转换、地点缓存、过期清理、智谱/Ollama 接入 | 本机能用真实地点名搜索；`refresh` 一条命令保鲜 |
 
 按每周 10–15 小时，约 6–8 周。P0–P3 不接 LLM。
 
@@ -598,6 +607,6 @@ aroundme/
 ## 18. 开放问题
 
 1. L3 数据源最终选谁：活动行、地方文旅、场馆 RSS，还是链接导入？
-2. 地理编码用高德还是腾讯？需要申请 key，并确认配额。
-3. 地图组件用 pydeck + OSM，还是高德底图？这会影响坐标系规范。
+2. 地理编码已选腾讯位置服务（个人开发者免费额度更持久）；高德作为备选，切换只需换适配器。
+3. 地图组件待定：pydeck + OSM（免费，国内可能慢）或腾讯/高德 JS 地图（要额外 key 与安全密钥）。
 4. 部署方式：本机演示，还是云服务器？影响 CORS、密钥管理和进程守护。

@@ -6,12 +6,30 @@ from pathlib import Path
 import pytest
 
 from app.agent.tools import ToolContext, execute_tool
+from app.application.geocoding import GeocodeHit
 from app.application.ingest import ingest_seed
 from app.config import GUANGZHOU
+from app.domain.geo import GeoPoint
 from app.infra.db.migrate import migrate
 
 NOW = datetime(2026, 11, 12, 6, 0, tzinfo=timezone.utc)
 GUANGZHOU_BBOX = (22.55, 112.95, 23.95, 114.05)
+
+
+class FakeGeocoder:
+    provider = "fake"
+
+    def __init__(self, point: GeoPoint) -> None:
+        self.point = point
+        self.calls: list[str] = []
+
+    def geocode(self, text: str, *, city: str | None = None) -> GeocodeHit:
+        self.calls.append(text)
+        return GeocodeHit(
+            point=self.point,
+            formatted_address="珠江新城",
+            district="天河区",
+        )
 
 
 @pytest.fixture
@@ -100,3 +118,35 @@ def test_unknown_tool_returns_error(context: ToolContext) -> None:
     result = execute_tool("delete_everything", {}, context)
 
     assert "error" in result
+
+
+def test_resolve_location_sets_search_center(context: ToolContext) -> None:
+    context.geocoder = FakeGeocoder(GeoPoint(23.1065, 113.3245))
+
+    located = execute_tool("resolve_location", {"text": "珠江新城"}, context)
+
+    assert "error" not in located
+    assert located["district"] == "天河区"
+    assert located["source"] == "cache" or located["source"] == "provider"
+    assert context.location == GeoPoint(23.1065, 113.3245)
+
+    searched = execute_tool("search_events", {"radius_km": 2}, context)
+    assert searched["center"]["lat"] == pytest.approx(23.1065, abs=1e-6)
+    assert searched["center"]["lng"] == pytest.approx(113.3245, abs=1e-6)
+
+
+def test_resolve_location_without_geocoder_returns_error(
+    context: ToolContext,
+) -> None:
+    result = execute_tool("resolve_location", {"text": "珠江新城"}, context)
+
+    assert "error" in result
+    assert "TENCENT" in result["error"]
+    assert "search_events" in result["hint"]
+    assert context.location is None
+
+
+def test_resolve_location_rejects_blank_text(context: ToolContext) -> None:
+    result = execute_tool("resolve_location", {"text": ""}, context)
+
+    assert "参数不合法" in result["error"]

@@ -27,7 +27,7 @@ def test_migrated_empty_database_is_ok(tmp_path) -> None:
     assert result.status == "ok"
     assert result.database == "ok"
     assert result.event_count == 0
-    assert result.schema_version == "002_ingestion_merged"
+    assert result.schema_version == "006_memory"
 
 
 def test_seeded_database_reports_event_count(tmp_path) -> None:

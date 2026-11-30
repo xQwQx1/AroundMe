@@ -19,7 +19,13 @@ from app.domain.diversity import diversify
 from app.domain.enums import EventStatus
 from app.domain.geo import haversine_km
 from app.domain.models import Event, UserProfile, UserQuery
-from app.domain.ranking import EventScore, RankingWeights, rank_scores, score_event
+from app.domain.ranking import (
+    EventScore,
+    RankingWeights,
+    rank_scores,
+    score_event,
+    sort_by_distance,
+)
 from app.infra.db.connection import connect
 from app.infra.db.repositories.event_repo import EventRepository
 
@@ -57,12 +63,14 @@ def search_events(
     seen_actions: dict[str, str] | None = None,
     popularity: dict[str, float] | None = None,
     diversify_results: bool = False,
+    sort_mode: str = "relevance",
     now: datetime | None = None,
 ) -> SearchResult:
     """按查询条件搜索活动，返回排好序的结果和漏斗统计。
 
     seen_actions / popularity 来自反馈表，用于新颖度和热度；
     diversify_results 打开后会限制同类/同场馆的数量。
+    sort_mode="distance" 时改成“距离优先、兴趣次之”，默认仍按综合得分。
     """
     path = Path(db_path)
     if not path.exists():
@@ -129,6 +137,8 @@ def search_events(
         )
 
     ranked = rank_scores(scored)
+    if sort_mode == "distance":
+        ranked = sort_by_distance(ranked)
     if diversify_results:
         items = diversify(ranked, limit=query.limit)
     else:

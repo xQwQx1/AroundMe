@@ -1,12 +1,18 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 import pytest
 
 from app.domain.errors import DomainValidationError
 from app.domain.models import TimeWindow
-from app.domain.ranking import RankingWeights, rank_scores, score_event
+from app.domain.ranking import (
+    EventScore,
+    RankingWeights,
+    rank_scores,
+    score_event,
+    sort_by_distance,
+)
 from app.domain.trust import TrustAssessment
 from tests.factories import make_event
 
@@ -257,3 +263,32 @@ def test_components_only_include_active_conditions() -> None:
     assert "time" not in score.components
     assert "budget" not in score.components
     assert "distance" in score.components
+
+def test_sort_by_distance_prefers_near_buckets_then_interest() -> None:
+    from tests.factories import make_event
+
+    def score(event_id: str, distance: float, matched: tuple[str, ...], total: float):
+        return EventScore(
+            event=make_event(id=event_id),
+            distance_km=distance,
+            matched_tags=matched,
+            interest_score=1.0 if matched else 0.0,
+            distance_score=0.5,
+            trust_score=0.8,
+            total=total,
+            components={},
+        )
+
+    near = score("near", 0.4, (), 0.5)
+    mid_match = score("mid-match", 0.7, ("爵士",), 0.6)
+    mid_plain = score("mid-plain", 0.9, (), 0.9)
+    far_match = score("far-match", 3.2, ("爵士",), 0.7)
+
+    ordered = sort_by_distance([far_match, mid_plain, mid_match, near])
+
+    assert [item.event.id for item in ordered] == [
+        "near",
+        "mid-match",
+        "mid-plain",
+        "far-match",
+    ]

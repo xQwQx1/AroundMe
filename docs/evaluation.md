@@ -103,3 +103,74 @@ python -m eval.run_eval
 ```
 
 不要为了让指标好看去改数据集标签。数据集是标准，代码去适配它。
+
+## Agent 任务评估（另一套指标）
+
+排序评估回答“检索得准不准”，Agent 评估回答“这轮任务有没有办成”。
+它要调 LLM，所以结果是一组通过率，不是精确指标。
+
+```powershell
+python -m app.cli eval-agent
+python -m app.cli eval-agent --replans 0 --replans 1
+```
+
+### 数据集
+
+[eval/agent_tasks.jsonl](../eval/agent_tasks.jsonl) 每行一个任务，7 个起步：
+
+| id | 考察点 |
+|---|---|
+| `food-panyu` | 找吃的：是否调 `find_venues` 并拿到去处 |
+| `walk-tianhe` | 散步：类目选择是否合理 |
+| `event-weekend` | 活动检索：是否调 `search_events` 并拿到活动 |
+| `chat-hello` | 闲聊：不该调用工具 |
+| `chat-location` | 问定位：应该直接回答，不该去搜活动 |
+| `chat-thanks` | 道谢：不该调用工具 |
+| `route-panyu` | 路线：需要地图 key，没配时跳过（不计入成功率） |
+
+### 指标
+
+- `success_rate`：通过任务数 / 计分任务数（跳过和 `optional` 不计）；
+- `failures`：失败分类计数（`no_tool` / `wrong_tools` / `tool_failed` /
+  `empty_results` / `stopped` / `no_answer` / `slow` / `fallback_no_data` / `error`）；
+- `avg_steps` / `avg_tool_calls` / `avg_replans`：每轮花了多少动作；
+- `avg_tokens` / `total_tokens`：成本代理（真实价格要按模型单价换算）；
+- `p50_ms` / `p95_ms`：端到端延迟（含 LLM）。
+
+### critic 收益怎么量
+
+同一份任务集跑两遍：`--replans 0`（关闭重规划）和 `--replans 1`（开启）。
+报告里的 `compare` 给出成功率、步数、p95、token 的差值。
+如果成功率没涨、token 明显涨，说明 critic 在这个任务集上不划算——这比“我觉得它很有用”诚实。
+
+### 局限
+
+1. 任务集只有 7 个，方差大；一次通过不代表稳定，建议 `--repeat 3` 看波动。
+2. 成功判定基于“调了哪个工具 + 拿到几条”，不判断内容是否真的合适（那要人工或 LLM 评判）。
+3. 依赖真实数据：库变了（比如番禺的餐厅下架）任务可能从通过变失败，这是信号不是 bug。
+4. 没有做成本归一：token 数不等于钱，不同模型单价差几十倍。
+
+### 当前结果（2026-11-24，真实库 140 活动 / 334 去处，GLM-4-Flash）
+
+```
+== replans=0 ==
+成功率 100.0%（7/7）  p50 9507ms  p95 13933ms
+平均步数 2.1  工具 0.6 次  重规划 0.0 次  token 5208/任务（共 36456）
+
+== replans=1 ==
+成功率 100.0%（7/7）  p50 9664ms  p95 12875ms
+平均步数 2.1  工具 0.6 次  重规划 0.0 次  token 5244/任务（共 36706）
+
+== 对比（后一个减前一个） ==
+成功率 +0.0%  平均步数 +0.0  p95 -1059ms  token +36/任务
+```
+
+读法（很重要）：
+
+- **7 个任务都太容易**，critic 一次都没触发（`avg_replans=0`），所以这个对比说明不了
+  “critic 有没有用”。它只能说明“默认任务集上 critic 没有带来额外成本”。
+- 想量 critic 的收益，得放**会失败的任务**：例如小区半径内确实没有的活动、
+  需要换关键词才能命中的演出。真实使用中遇到失败时，从 `agent_run`
+  里挑出来加进任务集，比拍脑袋编更有意义。
+- p95 在 10-14 秒，主要是 LLM 排队和首字延迟；真要做产品，下一步是流式（已做）
+  和缓存重复查询。

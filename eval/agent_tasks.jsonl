@@ -1,0 +1,7 @@
+{"id": "food-panyu", "question": "番禺附近有什么好吃的", "lat": 22.938, "lng": 113.384, "label": "番禺区", "expect": {"kind": "data", "tools": ["find_venues"], "data_kind": "places", "min_items": 1}, "max_seconds": 40}
+{"id": "walk-tianhe", "question": "天河区附近适合散步的地方", "lat": 23.124, "lng": 113.361, "label": "天河区", "expect": {"kind": "data", "tools": ["find_venues"], "data_kind": "places", "min_items": 1}, "max_seconds": 40}
+{"id": "event-weekend", "question": "这周末有什么演出", "lat": 23.1291, "lng": 113.2644, "label": "城市中心", "expect": {"kind": "data", "tools": ["search_events"], "data_kind": "events", "min_items": 1}, "max_seconds": 40}
+{"id": "chat-hello", "question": "你好，你能做什么", "expect": {"kind": "chat"}}
+{"id": "chat-location", "question": "知道现在定位是哪里嘛", "lat": 22.938, "lng": 113.384, "label": "番禺区", "expect": {"kind": "chat"}}
+{"id": "chat-thanks", "question": "谢谢", "expect": {"kind": "chat"}}
+{"id": "route-panyu", "question": "从番禺广场骑车去天河体育中心怎么走", "lat": 22.938, "lng": 113.384, "label": "番禺区", "expect": {"kind": "data", "tools": ["plan_route"], "min_items": 0}, "requires": "map_key", "max_seconds": 40}

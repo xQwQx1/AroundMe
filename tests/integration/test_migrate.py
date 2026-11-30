@@ -19,8 +19,23 @@ EXPECTED_TABLES = {
     "feedback",
     "ingestion_run",
     "tool_call",
+    "geocode_cache",
+    "venue",
+    "chat_message",
+    "agent_run",
+    "chat_summary",
+    "user_memory",
     "schema_version",
 }
+
+ALL_VERSIONS = [
+    "001_init",
+    "002_ingestion_merged",
+    "003_geocode_cache",
+    "004_venues",
+    "005_chat",
+    "006_memory",
+]
 
 
 @pytest.fixture
@@ -40,7 +55,7 @@ def _index_names(conn: sqlite3.Connection) -> set[str]:
 
 def test_migrate_creates_all_tables(db_path) -> None:
     applied = migrate(db_path)
-    assert applied == ["001_init", "002_ingestion_merged"]
+    assert applied == ALL_VERSIONS
 
     with closing(connect(db_path)) as conn:
         assert EXPECTED_TABLES <= _table_names(conn)
@@ -56,15 +71,12 @@ def test_migrate_creates_indexes(db_path) -> None:
 
 
 def test_migrate_is_idempotent(db_path) -> None:
-    assert migrate(db_path) == ["001_init", "002_ingestion_merged"]
+    assert migrate(db_path) == ALL_VERSIONS
     assert migrate(db_path) == []
 
     with closing(connect(db_path)) as conn:
         rows = conn.execute("SELECT version FROM schema_version").fetchall()
-        assert [row["version"] for row in rows] == [
-            "001_init",
-            "002_ingestion_merged",
-        ]
+        assert [row["version"] for row in rows] == ALL_VERSIONS
 
 
 def test_migrate_records_applied_at(db_path) -> None:

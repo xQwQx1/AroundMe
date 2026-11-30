@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
 include = ["app*"]
@@ -27,3 +27,13 @@ include = ["app*"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# 先只启用“肯定是 bug”的规则：语法错误、错位的 break/return、重复的 dict key、
+# 未定义的名字。风格类（未用 import、过长行）等代码稳定后再逐个打开，
+# 否则第一次跑 CI 会红一片，反而没人看。
+select = ["E9", "F6", "F7", "F82"]

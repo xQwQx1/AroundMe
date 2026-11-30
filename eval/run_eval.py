@@ -51,9 +51,19 @@ THRESHOLDS: dict[str, float] = {
 
 
 def _ensure_db(db_path: Path) -> Settings:
-    """建库并导入所有来源；时间固定，保证结果可复现。"""
+    """建库并导入所有来源；时间固定，保证结果可复现。
+
+    评估是回归基线：只用本地数据源，不访问外网，
+    免得某天站点改版或断网导致指标飘。
+    """
     migrate(db_path)
-    settings = Settings(_env_file=None, database_path=db_path)
+    settings = Settings(
+        _env_file=None,
+        database_path=db_path,
+        enable_live_sources=False,
+        # 评估集是围绕合成种子数据构造的，必须导入；否则跑出来全是 0。
+        enable_demo_sources=True,
+    )
     ingest_all(settings, now=FIXED_NOW)
     refresh_trust(db_path, now=FIXED_NOW, city_bbox=settings.city.bbox)
     return settings
@@ -61,7 +71,12 @@ def _ensure_db(db_path: Path) -> Settings:
 
 def evaluate(db_path: Path | str) -> dict[str, Any]:
     path = Path(db_path)
-    settings = Settings(_env_file=None, database_path=path)
+    settings = Settings(
+        _env_file=None,
+        database_path=path,
+        enable_live_sources=False,
+        enable_demo_sources=True,
+    )
     return {
         "dedup": evaluate_dedup(),
         "ranking": evaluate_ranking(settings),

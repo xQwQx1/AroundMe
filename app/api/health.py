@@ -43,6 +43,13 @@ def check_health(settings: Settings) -> HealthResponse:
             count_row = conn.execute(
                 "SELECT COUNT(*) AS n FROM event"
             ).fetchone()
+            try:
+                venue_row = conn.execute(
+                    "SELECT COUNT(*) AS n FROM venue"
+                ).fetchone()
+                venue_count = int(venue_row["n"])
+            except sqlite3.Error:
+                venue_count = 0
         finally:
             conn.close()
     except sqlite3.Error as exc:
@@ -59,6 +66,7 @@ def check_health(settings: Settings) -> HealthResponse:
         status="ok",
         database="ok",
         event_count=int(count_row["n"]),
+        venue_count=venue_count,
         schema_version=version_row["version"] if version_row else None,
         **base,
     )

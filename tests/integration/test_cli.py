@@ -114,3 +114,41 @@ def test_search_rejects_invalid_radius(tmp_path, monkeypatch, capsys) -> None:
     assert main(["search", "--radius", "0"]) == 2
 
     assert "radius_km" in capsys.readouterr().out
+
+
+def test_locate_without_map_key_reports_actionable_error(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    db_path = tmp_path / "cli-locate.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["init-db"]) == 0
+
+    assert main(["locate", "--text", "珠江新城"]) == 1
+
+    output = capsys.readouterr().out
+    assert "AROUNDME_TENCENT_MAP_KEY" in output
+
+
+def test_search_by_place_without_map_key_fails_cleanly(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    db_path = tmp_path / "cli-place.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["init-db"]) == 0
+
+    assert main(["search", "--place", "珠江新城"]) == 1
+
+    output = capsys.readouterr().out
+    assert "地点解析失败" in output
+
+
+def test_place_and_coordinates_are_mutually_exclusive(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    db_path = tmp_path / "cli-conflict.db"
+    monkeypatch.setenv("AROUNDME_DATABASE_PATH", str(db_path))
+    assert main(["init-db"]) == 0
+
+    assert main(["search", "--place", "珠江新城", "--lat", "23.1"]) == 2
+
+    assert "只能二选一" in capsys.readouterr().out

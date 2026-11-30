@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,13 +23,21 @@ def extract_event_from_text(
     *,
     llm_config: ChatConfig,
     default_timezone: str = "Asia/Shanghai",
+    now: datetime | None = None,
     client=None,
 ) -> ExtractResult:
     cleaned = text.strip()
     if not cleaned:
         raise ValueError("文本不能为空")
 
-    raw = chat_json(llm_config, build_event_messages(cleaned), client=client)
+    moment = now or datetime.now(timezone.utc)
+    raw = chat_json(
+        llm_config,
+        build_event_messages(
+            cleaned, now=moment, timezone_name=default_timezone
+        ),
+        client=client,
+    )
 
     title = _optional_text(raw.get("title"))
     if title is None:
@@ -58,6 +66,9 @@ def extract_event_from_text(
         price_min, price_max = 0, 0
 
     warnings: list[str] = []
+    if start < moment - timedelta(days=1):
+        # 模型偶尔会把“本周六”算到过去，这里提醒人核对，而不是默默收下。
+        warnings.append("开始时间在过去，请核对年份或日期")
     if not _optional_text(raw.get("city")):
         warnings.append("没有识别到城市")
     if not _optional_text(raw.get("venue_name")) and not _optional_text(
