@@ -1,5 +1,12 @@
 # AroundMe
 
+[![CI](https://github.com/xQwQx1/AroundMe/actions/workflows/ci.yml/badge.svg)](https://github.com/xQwQx1/AroundMe/actions)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+<!-- 截图占位：把截图保存为 docs/images/home.png 后，删除本行和最后一行，图片就会显示
+![AroundMe 首页：地图 + 对话](docs/images/home.png)
+-->
+
 兴趣活动发现 Agent：给定位置、兴趣、搜索半径和预算，从多个来源发现附近活动，完成信息抽取、清洗、去重、可信度评估和个性化推荐。
 
 ## 文档
@@ -8,6 +15,7 @@
 - [离线评估](docs/evaluation.md)
 - [本地完整跑通（智谱 + 腾讯地图）](docs/local-run.md)
 - [活动数据源评估（待审查）](docs/data-sources.md)
+- [更新日志](CHANGELOG.md)
 
 ## 当前进度
 
@@ -614,7 +622,7 @@ Select-String -Path logs\aroundme.log -Pattern "ERROR|replan"
 ## 测试
 
 ```powershell
-pytest                 # 602 个测试，约 30 秒
+pytest                 # 600+ 个测试，约 30 秒
 ruff check app eval tests   # 需要先 pip install ruff（或 pip install -e ".[dev]"）
 python -m eval.run_eval     # 离线检索评估
 ```
@@ -629,3 +637,8 @@ python -m eval.run_eval     # 离线检索评估
 
 LLM 评估（`eval-agent`）**不放进 CI**：要花钱，而且模型限流会让结果不稳定。
 需要回归时在本地跑，或以后加成夜间任务。
+
+## 更新日志与许可证
+
+- 版本变化见 [CHANGELOG.md](CHANGELOG.md)；
+- 代码以 [MIT 许可证](LICENSE) 发布。

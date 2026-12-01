@@ -15,6 +15,25 @@ NOW = datetime(2026, 11, 12, 6, 0, tzinfo=timezone.utc)
 GUANGZHOU_BBOX = (22.55, 112.95, 23.95, 114.05)
 
 
+class _FrozenDatetime(datetime):
+    """把 runner 里的 datetime.now() 固定在 NOW。
+
+    种子活动的日期是写死的（NOW 起一周内），但 /agent 走真实时钟：
+    “周末”这类相对时间窗会随真实日期往前漂，过几周同样的请求就搜不到东西了。
+    这里只冻结 runner 的时钟，让降级管道的断言和数据日期对齐。
+    """
+
+    @classmethod
+    def now(cls, tz=None):  # type: ignore[override]
+        return NOW if tz is None else NOW.astimezone(tz)
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch) -> datetime:
+    monkeypatch.setattr("app.agent.runner.datetime", _FrozenDatetime)
+    return NOW
+
+
 @pytest.fixture
 def db_path(tmp_path: Path) -> Path:
     path = tmp_path / "agent-api.db"
@@ -46,7 +65,7 @@ def test_agent_disabled_returns_503(db_path: Path, monkeypatch) -> None:
         get_settings.cache_clear()
 
 
-def test_agent_falls_back_without_llm(client: TestClient) -> None:
+def test_agent_falls_back_without_llm(client: TestClient, frozen_clock) -> None:
     response = client.post(
         "/agent", json={"question": "周末想听音乐，预算100以内"}
     )
